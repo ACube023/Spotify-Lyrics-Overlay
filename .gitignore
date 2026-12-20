@@ -1,0 +1,8 @@
+**/bin/
+**/obj/
+*.obj
+*.pdb
+*.user
+*.suo
+.vs/
+.vscode/
