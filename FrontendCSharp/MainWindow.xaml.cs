@@ -19,7 +19,7 @@ namespace SpotifyLyricsIsland
     public partial class MainWindow : Window
     {
         private Process? _cppBackendProcess;
-        private readonly LrclibService _lrclib = new();
+        private readonly LyricsService _lyrics;
         private readonly AudioVolumeMonitor _audioMonitor = new();
         private NotifyIcon? _trayIcon;
         private AppSettings _settings;
@@ -93,6 +93,7 @@ namespace SpotifyLyricsIsland
         {
             InitializeComponent();
             _settings = AppSettings.Load();
+            _lyrics = new LyricsService(_settings);
 
             _curWidth = _targetWidth = _settings.IslandWidth;
             _curHeight = _targetHeight = 82;
@@ -472,7 +473,7 @@ namespace SpotifyLyricsIsland
             _plainTotalHeight = 0;
             _plainMaxLineWidth = 220;
 
-            double lineH = Math.Ceiling(_settings.PrimaryFontSize * 1.68);
+            double rowH = Math.Ceiling(_settings.PrimaryFontSize * 1.55);
             foreach (var line in _currentLyrics.Lines)
             {
                 double w = MeasureTextWidth(line.Text, _settings.PrimaryFontSize, FontWeights.Bold);
@@ -487,11 +488,17 @@ namespace SpotifyLyricsIsland
                     Foreground = System.Windows.Media.Brushes.White,
                     TextAlignment = TextAlignment.Center,
                     HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
                     TextWrapping = TextWrapping.NoWrap,
-                    Margin = new Thickness(12, 3, 12, 3)
+                    Margin = new Thickness(12, 0, 12, 0)
                 };
-                PlainLyricsStack.Children.Add(tb);
-                _plainTotalHeight += lineH + 6;
+                var rowHost = new Border
+                {
+                    Height = rowH,
+                    Child = tb
+                };
+                PlainLyricsStack.Children.Add(rowHost);
+                _plainTotalHeight += rowH;
             }
         }
 
@@ -760,13 +767,13 @@ namespace SpotifyLyricsIsland
                         RebuildMultiLineVisuals();
                         RecalculateTargetDimensions(immediate: false);
 
-                        var fetched = await _lrclib.GetLyricsAsync(title, artist, album, durMs);
+                        var fetched = await _lyrics.GetLyricsAsync(title, artist, album, durMs, _settings.ProviderPreference);
                         if (_currentTrackKey == newKey)
                         {
                             _currentLyrics = fetched;
                             if (_currentLyrics.Lines.Count == 0)
                             {
-                                TransitionToLyricLine(title, $"{artist} · (LRCLIB 暫無歌詞)");
+                                TransitionToLyricLine(title, $"{artist} · {(IsEn ? "(no lyrics)" : "(暫無歌詞)")}");
                             }
                             else if (!_currentLyrics.IsSynced)
                             {
@@ -801,22 +808,37 @@ namespace SpotifyLyricsIsland
         {
             double targetW, targetH, targetR;
 
+            double horizontalChrome = _settings.IsIslandMode ? 112.0 : 56.0;
+            bool uncapPlainWidth = !_settings.IsIslandMode && _settings.AutoAdaptiveWidth;
+
             if (IsPlainScrollMode)
             {
-                int lineCount = Math.Clamp(_settings.MultiLineCount, 2, 9);
-                double lineH = Math.Ceiling(_settings.PrimaryFontSize * 1.68) + 6;
-                targetH = Math.Clamp(lineCount * lineH + 28, 100, 480);
-                targetR = 22.0;
+                int effectiveLines = _settings.DisplayMode switch
+                {
+                    LyricDisplayMode.SingleLine => 1,
+                    LyricDisplayMode.TwoLine => 2,
+                    _ => Math.Clamp(_settings.MultiLineCount, 1, 9)
+                };
+                double rowH = Math.Ceiling(_settings.PrimaryFontSize * 1.55);
+                double viewportH = effectiveLines * rowH;
+                PlainLyricsViewport.Height = viewportH;
+                PlainLyricsViewport.MaxHeight = viewportH;
+                targetH = viewportH + 22;
+                targetR = effectiveLines <= 2 ? targetH / 2.0 : 22.0;
 
-                double horizontalChrome = _settings.IsIslandMode ? 112.0 : 48.0;
                 double minAdaptiveW = 280.0;
-                double maxAdaptiveW = Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
+                double maxAdaptiveW = uncapPlainWidth
+                    ? Math.Max(minAdaptiveW, Math.Max(_settings.MaxAdaptiveWidth, SystemParameters.PrimaryScreenWidth - 40))
+                    : Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
                 targetW = _settings.AutoAdaptiveWidth
                     ? Math.Clamp(_plainMaxLineWidth + horizontalChrome, minAdaptiveW, maxAdaptiveW)
                     : Math.Clamp(_settings.IslandWidth, minAdaptiveW, maxAdaptiveW);
             }
             else if (_settings.DisplayMode == LyricDisplayMode.MultiLine)
             {
+                PlainLyricsViewport.Height = double.NaN;
+                PlainLyricsViewport.MaxHeight = double.PositiveInfinity;
+
                 int lineCount = Math.Clamp(_settings.MultiLineCount, 1, 9);
                 double primaryLineH = Math.Ceiling(_settings.PrimaryFontSize * 1.68);
                 double secondaryLineH = Math.Ceiling(_settings.SecondaryFontSize * 1.65);
@@ -837,9 +859,10 @@ namespace SpotifyLyricsIsland
                     if (w > maxTextW) maxTextW = w;
                 }
 
-                double horizontalChrome = _settings.IsIslandMode ? 112.0 : 48.0;
                 double minAdaptiveW = 280.0;
-                double maxAdaptiveW = Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
+                double maxAdaptiveW = uncapPlainWidth
+                    ? Math.Max(minAdaptiveW, Math.Max(_settings.MaxAdaptiveWidth, SystemParameters.PrimaryScreenWidth - 40))
+                    : Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
 
                 targetW = _settings.AutoAdaptiveWidth
                     ? Math.Clamp(maxTextW + horizontalChrome, minAdaptiveW, maxAdaptiveW)
@@ -847,6 +870,9 @@ namespace SpotifyLyricsIsland
             }
             else if (_settings.DisplayMode == LyricDisplayMode.TwoLine)
             {
+                PlainLyricsViewport.Height = double.NaN;
+                PlainLyricsViewport.MaxHeight = double.PositiveInfinity;
+
                 double pH = Math.Ceiling(_settings.PrimaryFontSize * 1.65);
                 double sH = Math.Ceiling(_settings.SecondaryFontSize * 1.7);
                 targetH = Math.Max(58, pH + sH + 26);
@@ -855,9 +881,10 @@ namespace SpotifyLyricsIsland
                 if (_settings.AutoAdaptiveWidth)
                 {
                     double maxTextW = Math.Max(_primaryTextMeasuredWidth, _secondaryTextMeasuredWidth);
-                    double horizontalChrome = _settings.IsIslandMode ? 112.0 : 48.0;
                     double minAdaptiveW = 280.0;
-                    double maxAdaptiveW = Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
+                    double maxAdaptiveW = uncapPlainWidth
+                        ? Math.Max(minAdaptiveW, Math.Max(_settings.MaxAdaptiveWidth, SystemParameters.PrimaryScreenWidth - 40))
+                        : Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
                     targetW = Math.Clamp(maxTextW + horizontalChrome, minAdaptiveW, maxAdaptiveW);
                 }
                 else
@@ -867,15 +894,19 @@ namespace SpotifyLyricsIsland
             }
             else
             {
+                PlainLyricsViewport.Height = double.NaN;
+                PlainLyricsViewport.MaxHeight = double.PositiveInfinity;
+
                 double pH = Math.Ceiling(_settings.PrimaryFontSize * 1.65);
                 targetH = Math.Max(48, pH + 22);
                 targetR = targetH / 2.0;
 
                 if (_settings.AutoAdaptiveWidth)
                 {
-                    double horizontalChrome = _settings.IsIslandMode ? 112.0 : 48.0;
                     double minAdaptiveW = 260.0;
-                    double maxAdaptiveW = Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
+                    double maxAdaptiveW = uncapPlainWidth
+                        ? Math.Max(minAdaptiveW, Math.Max(_settings.MaxAdaptiveWidth, SystemParameters.PrimaryScreenWidth - 40))
+                        : Math.Max(minAdaptiveW, _settings.MaxAdaptiveWidth);
                     targetW = Math.Clamp(_primaryTextMeasuredWidth + horizontalChrome, minAdaptiveW, maxAdaptiveW);
                 }
                 else
@@ -1019,7 +1050,7 @@ namespace SpotifyLyricsIsland
                         FontWeight = FontWeights.SemiBold,
                         TextAlignment = TextAlignment.Center,
                         HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
-                        TextTrimming = TextTrimming.CharacterEllipsis,
+                        TextTrimming = (!_settings.IsIslandMode && _settings.AutoAdaptiveWidth) ? TextTrimming.None : TextTrimming.CharacterEllipsis,
                         Margin = new Thickness(8, 2, 8, 2)
                     };
                     byte alpha = (byte)Math.Clamp(185 - dist * 38, 65, 185);

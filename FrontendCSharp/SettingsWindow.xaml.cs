@@ -16,6 +16,8 @@ namespace SpotifyLyricsIsland
         private readonly Action _onSettingsApplied;
         private bool _isInitializing = true;
         private bool _isExpanded = false;
+        private bool _isShowingAnonInBox = false;
+        private bool _suppressTokenTextChanged = false;
 
         private bool IsEn => _settings.Language == "en";
 
@@ -28,8 +30,14 @@ namespace SpotifyLyricsIsland
             LoadValuesToUi();
             _isInitializing = false;
 
+            MainCardContentGrid.SizeChanged += (_, e) =>
+            {
+                MainCardContentClip.Rect = new Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
+            };
+
             Loaded += (_, _) =>
             {
+                MainCardContentClip.Rect = new Rect(0, 0, MainCardContentGrid.ActualWidth, MainCardContentGrid.ActualHeight);
                 ApplyWindowMaterial();
                 PlayOpenAnimation();
             };
@@ -86,6 +94,14 @@ namespace SpotifyLyricsIsland
 
             RbLangZh.IsChecked = _settings.Language != "en";
             RbLangEn.IsChecked = _settings.Language == "en";
+
+            RbProvLrclibFirst.IsChecked = _settings.ProviderPreference == LyricsProviderPreference.LrclibFirst;
+            RbProvMxmFirst.IsChecked = _settings.ProviderPreference == LyricsProviderPreference.MusixmatchFirst;
+            RbProvLrclibOnly.IsChecked = _settings.ProviderPreference == LyricsProviderPreference.LrclibOnly;
+            RbProvMxmOnly.IsChecked = _settings.ProviderPreference == LyricsProviderPreference.MusixmatchOnly;
+            ChkMxmAutoMint.IsChecked = _settings.MxmAutoMint;
+            TxtMxmToken.Text = _settings.MxmUserToken;
+            UpdateMxmTokenStatus();
 
             MultiLineCountPanel.Visibility = _settings.DisplayMode == LyricDisplayMode.MultiLine
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -194,6 +210,20 @@ namespace SpotifyLyricsIsland
                 LblLanguageSub.Text = "Switch Settings UI and tray menu language";
                 BtnReset.Content = "Reset Defaults";
                 BtnOpenConfig.Content = "Open config.json";
+
+                SecSourceHeader.Text = "Lyrics Source";
+                LblProviderTitle.Text = "Provider Priority";
+                RbProvLrclibFirst.Content = "LRCLIB → Musixmatch";
+                RbProvMxmFirst.Content = "Musixmatch → LRCLIB";
+                RbProvLrclibOnly.Content = "LRCLIB only";
+                RbProvMxmOnly.Content = "Musixmatch only";
+                LblMxmAutoMintTitle.Text = "Auto-request anonymous token";
+                LblMxmAutoMintSub.Text = "Silently falls through on failure";
+                LblMxmTokenTitle.Text = "Musixmatch user token";
+                BtnMxmFetchAnon.Content = "Get anonymous token";
+                BtnMxmClearToken.Content = "Clear";
+                UpdateMxmTokenStatus();
+
                 BtnDone.Content = "Done";
             }
             else
@@ -246,6 +276,20 @@ namespace SpotifyLyricsIsland
                 LblLanguageSub.Text = "切換介面與系統匣顯示語言";
                 BtnReset.Content = "重置預設值";
                 BtnOpenConfig.Content = "開啟 config.json";
+
+                SecSourceHeader.Text = "歌詞來源";
+                LblProviderTitle.Text = "來源優先順序";
+                RbProvLrclibFirst.Content = "LRCLIB → Musixmatch";
+                RbProvMxmFirst.Content = "Musixmatch → LRCLIB";
+                RbProvLrclibOnly.Content = "僅 LRCLIB";
+                RbProvMxmOnly.Content = "僅 Musixmatch";
+                LblMxmAutoMintTitle.Text = "無權杖時自動申請匿名權杖";
+                LblMxmAutoMintSub.Text = "失敗時靜默跳過來源，不影響播放";
+                LblMxmTokenTitle.Text = "Musixmatch 使用者權杖";
+                BtnMxmFetchAnon.Content = "取得匿名權杖";
+                BtnMxmClearToken.Content = "清除";
+                UpdateMxmTokenStatus();
+
                 BtnDone.Content = "完成";
             }
         }
@@ -279,7 +323,9 @@ namespace SpotifyLyricsIsland
             _settings.IsLocked = ChkLocked.IsChecked == true;
             _settings.EnableLineSlideAnim = ChkLineSlide.IsChecked == true;
             _settings.EnableMarqueeScroll = ChkMarquee.IsChecked == true;
+            _settings.MxmAutoMint = ChkMxmAutoMint.IsChecked == true;
             _settings.Save();
+            UpdateMxmTokenStatus();
             _onSettingsApplied?.Invoke();
         }
 
@@ -333,6 +379,120 @@ namespace SpotifyLyricsIsland
             _onSettingsApplied?.Invoke();
         }
 
+        private void Provider_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isInitializing) return;
+
+            if (RbProvLrclibFirst.IsChecked == true) _settings.ProviderPreference = LyricsProviderPreference.LrclibFirst;
+            else if (RbProvMxmFirst.IsChecked == true) _settings.ProviderPreference = LyricsProviderPreference.MusixmatchFirst;
+            else if (RbProvLrclibOnly.IsChecked == true) _settings.ProviderPreference = LyricsProviderPreference.LrclibOnly;
+            else _settings.ProviderPreference = LyricsProviderPreference.MusixmatchOnly;
+
+            _settings.Save();
+            _onSettingsApplied?.Invoke();
+        }
+
+        private void TxtMxmToken_TextChanged(object sender, System.Windows.Controls.TextChangedEventArgs e)
+        {
+            if (_suppressTokenTextChanged || _isInitializing) return;
+            _isShowingAnonInBox = false;
+        }
+
+        private void TxtMxmToken_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (_isShowingAnonInBox) return;
+
+            string v = TxtMxmToken.Text.Trim();
+            if (v == _settings.MxmUserToken) return;
+
+            _settings.MxmUserToken = v;
+            _settings.Save();
+            UpdateMxmTokenStatus();
+            _onSettingsApplied?.Invoke();
+        }
+
+        private async void BtnMxmFetchAnon_Click(object sender, RoutedEventArgs e)
+        {
+            BtnMxmFetchAnon.IsEnabled = false;
+            LblMxmTokenStatus.Text = IsEn ? "Requesting…" : "申請中…";
+
+            try
+            {
+                var svc = new MusixmatchService(_settings);
+                string? tok = await svc.RequestAnonymousTokenValueAsync();
+                if (!string.IsNullOrEmpty(tok))
+                {
+                    _settings.MxmUserToken = "";
+                    _settings.Save();
+                    SetTokenBoxDisplay(tok, isAnon: true);
+                    LblMxmTokenStatus.Text = IsEn
+                        ? "Anonymous token acquired."
+                        : "已取得並套用匿名權杖。";
+                    _onSettingsApplied?.Invoke();
+                }
+                else
+                {
+                    LblMxmTokenStatus.Text = IsEn
+                        ? "Failed — possibly rate limited, retry in a minute."
+                        : "取得失敗 — 可能被限流或網路異常，請一分鐘後再試。";
+                }
+            }
+            finally
+            {
+                BtnMxmFetchAnon.IsEnabled = true;
+            }
+        }
+
+        private void BtnMxmClearToken_Click(object sender, RoutedEventArgs e)
+        {
+            _settings.MxmUserToken = "";
+            _settings.Save();
+            new MusixmatchTokenStore().Clear();
+            SetTokenBoxDisplay("", isAnon: false);
+            UpdateMxmTokenStatus();
+            _onSettingsApplied?.Invoke();
+        }
+
+        private void SetTokenBoxDisplay(string text, bool isAnon)
+        {
+            if (TxtMxmToken == null) return;
+            _suppressTokenTextChanged = true;
+            TxtMxmToken.Text = text;
+            _isShowingAnonInBox = isAnon;
+            _suppressTokenTextChanged = false;
+        }
+
+        public void UpdateMxmTokenStatus()
+        {
+            if (LblMxmTokenStatus == null) return;
+
+            var svc = new MusixmatchService(_settings);
+            bool hasUser = !string.IsNullOrWhiteSpace(_settings.MxmUserToken);
+            string? anonToken = svc.PeekCachedToken();
+            bool hasAnon = !string.IsNullOrEmpty(anonToken);
+
+            if (hasUser)
+            {
+                SetTokenBoxDisplay(_settings.MxmUserToken, isAnon: false);
+            }
+            else if (hasAnon)
+            {
+                SetTokenBoxDisplay(anonToken!, isAnon: true);
+            }
+            else if (_isShowingAnonInBox)
+            {
+                SetTokenBoxDisplay("", isAnon: false);
+            }
+
+            LblMxmTokenStatus.Text = hasUser
+                ? (IsEn ? "Using your token." : "使用你提供的權杖。")
+                : hasAnon
+                    ? (IsEn ? "Using an auto-acquired anonymous token." : "使用自動取得的匿名權杖。")
+                    : _settings.MxmAutoMint
+                        ? (IsEn ? "No token yet — will be requested on first use." : "尚無權杖 — 首次使用時自動申請。")
+                        : (IsEn ? "No token; auto-acquire is off." : "無權杖，且已關閉自動申請。");
+        }
+
         private void Slider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (_isInitializing) return;
@@ -376,6 +536,10 @@ namespace SpotifyLyricsIsland
             _settings.EnableMarqueeScroll = def.EnableMarqueeScroll;
             _settings.AnimationStyle = def.AnimationStyle;
             _settings.Language = def.Language;
+            _settings.ProviderPreference = def.ProviderPreference;
+            _settings.MxmAutoMint = def.MxmAutoMint;
+            _settings.MxmUserToken = def.MxmUserToken;
+            new MusixmatchTokenStore().Clear();
             _settings.Save();
 
             _isInitializing = true;
@@ -422,8 +586,8 @@ namespace SpotifyLyricsIsland
         private void BtnMacZoom_Click(object sender, RoutedEventArgs e)
         {
             _isExpanded = !_isExpanded;
-            Height = _isExpanded ? 760 : 660;
-            Width = _isExpanded ? 510 : 450;
+            Height = _isExpanded ? 784 : 684;
+            Width = _isExpanded ? 534 : 474;
         }
     }
 }

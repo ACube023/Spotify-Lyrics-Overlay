@@ -25,6 +25,14 @@ namespace SpotifyLyricsIsland
         Acrylic = 1      // 壓克力
     }
 
+    public enum LyricsProviderPreference
+    {
+        LrclibFirst = 0,
+        MusixmatchFirst = 1,
+        LrclibOnly = 2,
+        MusixmatchOnly = 3
+    }
+
     public class AppSettings
     {
         public bool IsIslandMode { get; set; } = true;
@@ -48,6 +56,9 @@ namespace SpotifyLyricsIsland
         public double WindowCenterX { get; set; } = 960;
         public double WindowTop { get; set; } = 14.0;
         public string Language { get; set; } = "en";
+        public LyricsProviderPreference ProviderPreference { get; set; } = LyricsProviderPreference.LrclibFirst;
+        public bool MxmAutoMint { get; set; } = true;
+        public string MxmUserToken { get; set; } = "";
 
         // 相容舊版 config.json 欄位
         public double MultiLineMaxWidth
@@ -89,6 +100,8 @@ namespace SpotifyLyricsIsland
                     if (loaded != null)
                     {
                         loaded.Language = loaded.Language is "en" or "zh" ? loaded.Language : "en";
+                        if (!Enum.IsDefined(loaded.ProviderPreference)) loaded.ProviderPreference = LyricsProviderPreference.LrclibFirst;
+                        loaded.MxmUserToken = (loaded.MxmUserToken ?? "").Trim();
                         loaded.PlainLyricScrollSeconds = Math.Clamp(loaded.PlainLyricScrollSeconds, 0.0, 600.0);
                         loaded.LiquidGlassHighlight = Math.Clamp(loaded.LiquidGlassHighlight, 0.0, 1.0);
                         return loaded;
