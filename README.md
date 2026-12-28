@@ -1,4 +1,4 @@
-# Spotify Lyrics Overlay v1.0.0
+# Spotify Lyrics Overlay
 
 A lightweight Windows desktop lyrics overlay for Spotify featuring a C++ SMTC backend and a C# WPF frontend with **Liquid Glass** / **Acrylic** materials and real-time synced lyrics via LRCLIB.
 
