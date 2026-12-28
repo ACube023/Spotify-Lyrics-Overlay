@@ -6,9 +6,9 @@ A lightweight Windows desktop lyrics overlay for Spotify featuring a C++ SMTC ba
 
 ## Features
 
-- **Real-Time Track Sync (C++ SMTC Backend)**: Reads currently playing track metadata, playback state, position, and duration from Windows System Media Transport Controls (`SmtcReader.exe`).
-- **Synced & Unsynced Lyrics (LRCLIB)**:
-  - Automatically fetches and caches lyrics from LRCLIB.
+- **Real-Time Track Sync**: Reads currently playing track metadata, playback state, position, and duration from Windows System Media Transport Controls (`SmtcReader.exe`).
+- **Synced & Unsynced Lyrics (LRCLIB、Musixmatch)**:
+  - Automatically fetches and caches lyrics from LRCLIB、Musixmatch.
   - Supports **Gradient** (karaoke sweep), **Breathing**, and **Highlight** progress effects for synced lyrics.
   - Smooth vertical auto-scroll (all-white text, no transition fade) for unsynced plain lyrics, with configurable scroll duration (defaults to track length).
 - **Display Modes**:
@@ -66,9 +66,9 @@ Build outputs are generated in `Release\`:
 
 ## 功能說明
 
-- **即時播放資訊同步（C++ SMTC 後端）**：透過 Windows System Media Transport Controls（`SmtcReader.exe`）讀取目前播放曲目、狀態、進度與總時長。
-- **實時與純文字歌詞（LRCLIB）**：
-  - 自動抓取並快取 LRCLIB 歌詞。
+- **即時播放資訊同步**：透過 Windows System Media Transport Controls（`SmtcReader.exe`）讀取目前播放曲目、狀態、進度與總時長。
+- **實時與純文字歌詞（LRCLIB、Musixmatch）**：
+  - 自動抓取並快取 LRCLIB、Musixmatch 歌詞。
   - 實時歌詞支援 **漸層**、**呼吸燈**、**高亮** 三種當前句效果。
   - 非實時純文字歌詞支援全白字體平滑垂直滾動（無過渡漸變動畫），可自訂滾動時間（預設依歌曲長度）。
 - **顯示模式**：
