@@ -19,47 +19,48 @@ namespace SpotifyLyricsIsland
 
     public static class DependencyService
     {
-        public static readonly string LocalQishuiRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "SpotifyLyricsIsland", "qishui-api");
+        public static string LocalQishuiRoot => QishuiServiceInstaller.LocalRoot;
 
         public static async Task<List<DependencyStatus>> CheckAllAsync(AppSettings settings, QishuiServiceInstaller? installer = null)
         {
             bool isEn = settings.Language == "en";
-            var list = new List<DependencyStatus>();
 
-            // 1. C++ SMTC 後端
-            string smtcPath = Path.Combine(AppContext.BaseDirectory, "SmtcReader.exe");
-            bool smtcOk = File.Exists(smtcPath);
-            list.Add(new DependencyStatus
+            // 將磁碟與 where.exe 檢查移到背景執行緒，避免卡住 UI
+            var (smtcOk, nodePath, qishuiDir, hasModules) = await Task.Run(() =>
             {
-                Id = "smtc",
-                Name = isEn ? "SMTC Backend (SmtcReader.exe)" : "SMTC 音樂偵測後端 (SmtcReader.exe)",
-                Detail = smtcOk
-                    ? (isEn ? "Found in app folder" : "已就緒")
-                    : (isEn ? "Missing — rebuild with build.bat or download full release" : "遺失 — 請執行 build.bat 編譯或下載完整發布包"),
-                IsOk = smtcOk,
-                CanAutoFix = false
+                string smtcPath = Path.Combine(AppContext.BaseDirectory, "SmtcReader.exe");
+                bool sOk = File.Exists(smtcPath);
+                string? nPath = QishuiServiceInstaller.FindNode();
+                string? qDir = FindQishuiDir(settings.QishuiServicePath);
+                bool hMod = qDir != null && QishuiServiceInstaller.HasNodeModules(qDir);
+                return (sOk, nPath, qDir, hMod);
             });
 
-            // 2. Node.js 執行環境（汽水 API 需要）
-            string? nodePath = FindNode();
-            bool nodeOk = nodePath != null;
-            list.Add(new DependencyStatus
+            var list = new List<DependencyStatus>
             {
-                Id = "node",
-                Name = isEn ? "Node.js Runtime" : "Node.js 執行環境",
-                Detail = nodeOk
-                    ? nodePath!
-                    : (isEn ? "Not installed (required for local Qishui API)" : "未安裝（汽水本機歌詞服務需要）"),
-                IsOk = nodeOk,
-                CanAutoFix = true
-            });
+                new DependencyStatus
+                {
+                    Id = "smtc",
+                    Name = isEn ? "SMTC Backend (SmtcReader.exe)" : "SMTC 音樂偵測後端 (SmtcReader.exe)",
+                    Detail = smtcOk
+                        ? (isEn ? "Found in app folder" : "已就緒")
+                        : (isEn ? "Missing — rebuild with build.bat or download full release" : "遺失 — 請執行 build.bat 編譯或下載完整發布包"),
+                    IsOk = smtcOk,
+                    CanAutoFix = false
+                },
+                new DependencyStatus
+                {
+                    Id = "node",
+                    Name = isEn ? "Node.js Runtime" : "Node.js 執行環境",
+                    Detail = nodePath != null
+                        ? nodePath
+                        : (isEn ? "Not installed (required for local Qishui API)" : "未安裝（汽水本機歌詞服務需要）"),
+                    IsOk = nodePath != null,
+                    CanAutoFix = true
+                }
+            };
 
-            // 3. 汽水本機服務檔案與套件
-            string? qishuiDir = FindQishuiDir(settings.QishuiServicePath);
             bool hasEntry = qishuiDir != null;
-            bool hasModules = hasEntry && Directory.Exists(Path.Combine(qishuiDir!, "node_modules"));
             list.Add(new DependencyStatus
             {
                 Id = "qishui-files",
@@ -74,23 +75,16 @@ namespace SpotifyLyricsIsland
                 CanAutoFix = true
             });
 
-            // 4. 汽水本機服務連線狀態（並行快速探測 3300..3310，避免逐埠逾時卡頓）
-            bool serviceRunning = false;
-            if (installer != null)
-            {
-                serviceRunning = await QishuiServiceInstaller.IsHealthyAsync(installer.Port);
-            }
-            if (!serviceRunning)
-            {
-                serviceRunning = (await QishuiServiceInstaller.FindHealthyPortAsync(3300, 3310)).HasValue;
-            }
+            // 汽水本機服務連線狀態（透過 GetActiveTcpListeners 瞬時過濾，無人監聽時 <1ms 返回）
+            int? healthyPort = await QishuiServiceInstaller.FindHealthyPortAsync(3300, 3310);
+            bool serviceRunning = healthyPort.HasValue;
 
             list.Add(new DependencyStatus
             {
                 Id = "qishui-service",
                 Name = isEn ? "Qishui Local Service Status" : "汽水本機服務連線狀態",
                 Detail = serviceRunning
-                    ? (isEn ? "Running locally" : "服務運作中")
+                    ? (isEn ? $"Running locally (port {healthyPort})" : $"服務運作中（連接埠 {healthyPort}）")
                     : (isEn ? "Not running — will auto-start after repair" : "未啟動 — 修復時將自動啟動"),
                 IsOk = serviceRunning,
                 IsWarning = !serviceRunning && hasEntry && hasModules,
@@ -113,11 +107,13 @@ namespace SpotifyLyricsIsland
             bool isEn = settings.Language == "en";
 
             // 1. 若缺少 Node.js，嘗試用 winget 自動安裝
-            if (FindNode() == null)
+            string? nodePath = await Task.Run(QishuiServiceInstaller.FindNode);
+            if (nodePath == null)
             {
                 progress?.Report(isEn ? "Installing Node.js LTS via winget…" : "正在透過 winget 安裝 Node.js LTS…");
                 bool installedNode = await TryInstallNodeViaWingetAsync();
-                if (!installedNode)
+                nodePath = await Task.Run(QishuiServiceInstaller.FindNode);
+                if (!installedNode || nodePath == null)
                 {
                     progress?.Report(isEn
                         ? "Node.js auto-install failed. Please install Node.js LTS manually from nodejs.org."
@@ -126,12 +122,19 @@ namespace SpotifyLyricsIsland
                 }
             }
 
-            // 2. 若找到 qishui-api 目錄但缺 node_modules，先嘗試補裝套件
-            string? existingDir = FindQishuiDir(settings.QishuiServicePath);
-            if (existingDir != null && !Directory.Exists(Path.Combine(existingDir, "node_modules")))
+            // 2. 若找到 qishui-api 目錄但缺 node_modules，直接補裝套件並檢查結果
+            string? existingDir = await Task.Run(() => FindQishuiDir(settings.QishuiServicePath));
+            if (existingDir != null && !QishuiServiceInstaller.HasNodeModules(existingDir))
             {
                 progress?.Report(isEn ? "Installing qishui-api dependencies…" : "正在安裝汽水 API 相依套件…");
-                await RunNpmAsync(existingDir, "ci --ignore-scripts");
+                var (npmOk, npmErr) = await QishuiServiceInstaller.RunNpmInstallAsync(existingDir, nodePath, progress);
+                if (!npmOk)
+                {
+                    progress?.Report(isEn
+                        ? $"Failed to install qishui-api dependencies: {npmErr}"
+                        : $"安裝汽水 API 相依套件失敗：{npmErr}");
+                    return false;
+                }
             }
 
             // 3. 呼叫安裝器自動下載 / 補齊 / 啟動
@@ -141,59 +144,27 @@ namespace SpotifyLyricsIsland
                 allowAutoInstall: true,
                 progress: progress);
 
+            if (!ok && !string.IsNullOrWhiteSpace(installer.LastError))
+            {
+                progress?.Report(isEn
+                    ? $"Repair failed: {installer.LastError}"
+                    : $"修復失敗：{installer.LastError}");
+            }
+
             return ok;
         }
 
         private static string? FindQishuiDir(string? customPath)
         {
-            var candidates = new[]
+            foreach (var dir in QishuiServiceInstaller.GetCandidateDirs(customPath))
             {
-                customPath ?? "",
-                Path.Combine(AppContext.BaseDirectory, "tools", "qishui-api"),
-                Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "tools", "qishui-api")),
-                LocalQishuiRoot
-            };
-
-            foreach (var dir in candidates)
-            {
-                if (string.IsNullOrWhiteSpace(dir)) continue;
-                if (File.Exists(Path.Combine(dir, "app.js")) || File.Exists(Path.Combine(dir, "src", "index.js")))
+                if (QishuiServiceInstaller.HasEntryScript(dir))
                     return dir;
             }
             return null;
         }
 
-        public static string? FindNode()
-        {
-            foreach (string candidate in new[]
-            {
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "nodejs", "node.exe"),
-                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "nodejs", "node.exe")
-            })
-            {
-                if (File.Exists(candidate)) return candidate;
-            }
-
-            try
-            {
-                var psi = new ProcessStartInfo("where", "node")
-                {
-                    UseShellExecute = false,
-                    RedirectStandardOutput = true,
-                    CreateNoWindow = true
-                };
-                using var p = Process.Start(psi);
-                if (p != null)
-                {
-                    string line = p.StandardOutput.ReadLine() ?? "";
-                    p.WaitForExit(2000);
-                    if (p.ExitCode == 0 && File.Exists(line.Trim()))
-                        return line.Trim();
-                }
-            }
-            catch { }
-            return null;
-        }
+        public static string? FindNode() => QishuiServiceInstaller.FindNode();
 
         private static async Task<bool> TryInstallNodeViaWingetAsync()
         {
@@ -208,28 +179,7 @@ namespace SpotifyLyricsIsland
                 using var p = Process.Start(psi);
                 if (p == null) return false;
                 await p.WaitForExitAsync();
-                return p.ExitCode == 0 && FindNode() != null;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static async Task<bool> RunNpmAsync(string dir, string args)
-        {
-            try
-            {
-                var psi = new ProcessStartInfo("npm.cmd", args)
-                {
-                    WorkingDirectory = dir,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                };
-                using var p = Process.Start(psi);
-                if (p == null) return false;
-                await p.WaitForExitAsync();
-                return p.ExitCode == 0;
+                return p.ExitCode == 0 && QishuiServiceInstaller.FindNode() != null;
             }
             catch
             {
