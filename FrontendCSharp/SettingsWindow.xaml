@@ -40,7 +40,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
-                        <Border x:Name="Pill" Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="10" Padding="8,7">
+                        <Border x:Name="Pill" Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1" CornerRadius="10" Padding="8,7">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -173,7 +173,7 @@
                           VerticalScrollBarVisibility="Auto"
                           Padding="16,4,18,8">
                 <StackPanel>
-                    <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#14FFFFFF" BorderThickness="1">
+                    <Border Background="#4A1B1D26" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#24FFFFFF" BorderThickness="1">
                         <StackPanel>
                             <TextBlock x:Name="SecDisplayHeader" Text="顯示模式與互動狀態" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
@@ -211,7 +211,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#14FFFFFF" BorderThickness="1">
+                    <Border Background="#4A1B1D26" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#24FFFFFF" BorderThickness="1">
                         <StackPanel>
                             <TextBlock x:Name="SecGlassHeader" Text="自適應寬度與液態玻璃 / 壓克力材質" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
@@ -266,7 +266,7 @@
                             <StackPanel x:Name="ManualRefreshRatePanel" Margin="0,0,0,12">
                                 <Grid Margin="0,0,0,4">
                                     <TextBlock x:Name="LblRefreshRateTitle" Text="目標更新率 (30–240 Hz)" Foreground="#F2F4F8" FontSize="13"/>
-                                    <Border Background="#121216" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" HorizontalAlignment="Right" Padding="2,0">
+                                    <Border Background="#4212141A" BorderBrush="#26FFFFFF" BorderThickness="1" CornerRadius="6" HorizontalAlignment="Right" Padding="2,0">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                             <TextBox x:Name="TxtRefreshRateHz"
                                                      Width="46"
@@ -341,7 +341,7 @@
                         </StackPanel>
                     </Border>
 
-                    <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#14FFFFFF" BorderThickness="1">
+                    <Border Background="#4A1B1D26" CornerRadius="14" Padding="14" Margin="0,0,0,10" BorderBrush="#24FFFFFF" BorderThickness="1">
                         <StackPanel>
                             <TextBlock x:Name="SecAnimHeader" Text="歌詞進度與轉場動畫" Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
@@ -402,8 +402,8 @@
                     </Border>
 
                     <!-- 歌詞來源 -->
-                    <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,10"
-                            BorderBrush="#14FFFFFF" BorderThickness="1">
+                    <Border Background="#4A1B1D26" CornerRadius="14" Padding="14" Margin="0,0,0,10"
+                            BorderBrush="#24FFFFFF" BorderThickness="1">
                         <StackPanel>
                             <TextBlock x:Name="SecSourceHeader" Text="歌詞來源（全自動）"
                                        Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
@@ -416,7 +416,7 @@
                             <StackPanel x:Name="SourceOrderPanel" Background="Transparent" Margin="0,0,0,12"/>
 
                             <!-- 系統自檢與修復 -->
-                            <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                            <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                     CornerRadius="12" Padding="12,10" Margin="0,0,0,14">
                                 <StackPanel>
                                     <Grid Margin="0,0,0,10">
@@ -482,7 +482,7 @@
                                 <StackPanel Margin="0,10,0,0">
                                     <TextBlock x:Name="LblNeteaseCookieTitle" Text="網易雲 Cookie（選填，留空則自動申請匿名憑證）"
                                                Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
-                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                    <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                             CornerRadius="8" Margin="0,0,0,10">
                                         <TextBox x:Name="TxtNeteaseCookie" Style="{StaticResource MxmTokenBox}"
                                                  LostFocus="ProviderText_LostFocus"/>
@@ -490,7 +490,7 @@
 
                                     <TextBlock x:Name="LblQqCookieTitle" Text="QQ 音樂 Cookie（選填，403 時自動補撈）"
                                                Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
-                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                    <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                             CornerRadius="8" Margin="0,0,0,10">
                                         <TextBox x:Name="TxtQqCookie" Style="{StaticResource MxmTokenBox}"
                                                  LostFocus="ProviderText_LostFocus"/>
@@ -498,7 +498,7 @@
 
                                     <TextBlock x:Name="LblQishuiUrlTitle" Text="汽水本機服務位址"
                                                Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
-                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                    <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                             CornerRadius="8" Margin="0,0,0,10">
                                         <TextBox x:Name="TxtQishuiUrl" Style="{StaticResource MxmTokenBox}"
                                                  LostFocus="ProviderText_LostFocus"/>
@@ -511,7 +511,7 @@
                                             <ColumnDefinition Width="*"/>
                                             <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                        <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                                 CornerRadius="8" Margin="0,0,8,0">
                                             <TextBox x:Name="TxtQishuiPath" Style="{StaticResource MxmTokenBox}"
                                                      LostFocus="ProviderText_LostFocus"/>
@@ -548,7 +548,7 @@
                                     <TextBlock x:Name="LblMxmTokenTitle" Text="Musixmatch 使用者權杖"
                                                Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
 
-                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                    <Border Background="#4212141A" BorderBrush="#1CFFFFFF" BorderThickness="1"
                                             CornerRadius="8" Margin="0,0,0,6">
                                         <TextBox x:Name="TxtMxmToken" Style="{StaticResource MxmTokenBox}"
                                                  TextChanged="TxtMxmToken_TextChanged"
@@ -572,7 +572,7 @@
                     </Border>
 
                     <!-- 最底部：語言設定 (EN / 中文) -->
-                    <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,6" BorderBrush="#14FFFFFF" BorderThickness="1">
+                    <Border Background="#4A1B1D26" CornerRadius="14" Padding="14" Margin="0,0,0,6" BorderBrush="#24FFFFFF" BorderThickness="1">
                         <Grid>
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock x:Name="LblLanguageTitle" Text="語言 / Language" Foreground="#F2F4F8" FontSize="13.5" FontWeight="SemiBold"/>

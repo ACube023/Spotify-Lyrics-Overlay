@@ -1,21 +1,22 @@
-# Spotify Lyrics Overlay v1.0.2
+# Spotify Lyrics Overlay v1.0.3
 
 ## English
 
-What's new compared to **v1.0.1**:
+What's new compared to **v1.0.2**:
 
 ### New Features
-- **6-Source Automatic Lyric System**: Added **QQ Music (QRC)**, **NetEase Cloud Music (YRC)**, **Kugou (KRC)**, and local **Qishui** API support alongside **LRCLIB** and **Musixmatch**, with unified LRCLIB-compatible cleaning (removing credits/disclaimers/extra noise).
-- **Zero-Config Automation (`SourceHealthRegistry` & `CredentialBroker`)**: Parallel startup health probing, dynamic ranking by word-sync capability / health score / P50 latency, circuit breaker cooldown on repeated failures, and automatic anonymous credential provisioning & renewal (NetEase + QQ 403 fallback).
-- **Drag-and-Drop Source Ordering**: Reorder lyric providers directly in Settings by dragging cards with a single shared glowing insertion bar (hidden when dropped back at the original slot) and a per-source enable/disable toggle. Default order: `QQ Music → NetEase → Kugou → Qishui → LRCLIB → Musixmatch`.
-- **Self-Check & One-Click Repair**: Added `DependencyDialog` and `DependencyService` to detect missing components or failed local `qishui-api` startup and offer one-click install/repair, plus an optional silent startup self-check toggle (default OFF).
-- **Traditional / Simplified Chinese Conversion**: Optional auto-conversion (default OFF) with instant live preview (`Original` / `Traditional` / `Simplified`).
-- **Timing Offset Learning**: Per-source baseline offsets with `Ctrl + Alt + Left / Right` (±10 ms) fine-tuning.
+- **Real-Time Liquid Glass Refraction (`LiquidGlassRefraction.cs`)**: Added true water-drop SDF quarter-circle bevel refraction with subtle edge-only RGB chromatic dispersion using Windows `WDA_EXCLUDEFROMCAPTURE` + `BitBlt`, plus a 4-layer optical specular/caustic/bevel stack.
+- **Liquid Glass Controls & Semi-Transparent Settings UI**: Applied live Liquid Glass refraction and semi-transparent frosted inner section cards to `SettingsWindow`, and added **Glass Thickness**, **Edge Distortion**, and **Chromatic Dispersion** sliders.
+- **Display Refresh Rate Sync**: Enabled **Follow Display Refresh Rate** by default (Win32 `EnumDisplaySettings`), syncing lyric rendering, morph animation, and refraction timers; added a manual **30–240 Hz** slider + auto-correcting numeric input box.
+- **GPU Rendering Preference**: Added **Auto / iGPU / dGPU** selection via Windows DirectX `UserGpuPreferences` (lists detected GPU names; takes effect on restart).
+- **Auto Top-Center on First Launch**: When `config.json` is empty or has an invalid position, automatically centers the overlay at the top center of the active monitor work area for any screen resolution.
+- **Real-Time Morph Refraction Toggle**: Added an optional **High Perf Real-Time Morph Refraction** toggle (default OFF for low CPU and artifact-free resizing).
 
 ### Improvements & Fixes
-- **Smooth Per-Word Gradient Animation**: Adaptive per-word gradient sweep velocity for smoother real-time rendering without stuttering; renamed the setting label to **Word-by-Word Lyrics**.
-- **LRCLIB Word-Sync Priority**: When LRCLIB provides word-synced lyrics, it now takes precedence over line-synced results.
-- **Local `qishui-api` Auto-Patch & Stability**: Automatically patches the upstream `server.js` crash bug (`reject is not defined`), uses fast parallel port probing, and prevents track-change deadlocks that could get stuck on title/artist.
+- **Smooth `EaseOutCubic` Window Morphing**: Pre-calculates final target dimensions and plays a single time-based 240 ms `EaseOutCubic` animation instead of stuttering mid-resize; fixed stretched refraction distortion and abrupt opacity flashes during resizing with smooth blur-linked fade transitions.
+- **Dynamic Transition Blur**: Scaled refraction softness and morph transition opacity directly with the Liquid Glass blur slider (`EdgeBlurRadius`).
+- **Strict Title / Artist / Duration Matching**: Added artist mismatch penalty (`-30`), Live/DJ/Cover/Remix variant keyword penalty (`-25`), tighter title substring ratio (`≥ 0.55`), stricter duration scoring, and bumped cache key prefix (`v2|`) to fix mismatched tracks (e.g., cover/wrong-version lyrics).
+- **Settings Toggle Fixes**: Fixed saving/applying when toggling **Real-Time Morph Refraction** or **Follow Display Refresh Rate** directly.
 
 ### Requirements
 - Windows 10 / 11 (x64)
@@ -25,20 +26,21 @@ What's new compared to **v1.0.1**:
 
 ## 繁體中文
 
-相較於 **v1.0.1** 的更新內容：
+相較於 **v1.0.2** 的更新內容：
 
 ### 新增功能
-- **六大歌詞來源與格式統一**：新增 **QQ 音樂（QRC）**、**網易雲音樂（YRC）**、**酷狗音樂（KRC）** 與本機 **汽水音樂** 服務（搭配原有 **LRCLIB** 與 **Musixmatch**），並自動移除聲明、製作名單等多餘字樣整合為統一格式。
-- **全自動探測與憑證代管**：新增 `SourceHealthRegistry`（啟動並行探測、依逐字能力／健康分／延遲動態排序、連續失敗熔斷冷卻）與 `CredentialBroker`（網易雲匿名憑證自動申請續期、QQ 403 自動補齊 Cookie）。
-- **模組拖曳排序與停用切換**：設定頁支援上下拖曳調整來源順序，拖曳時兩模組間僅顯示單一發光提示條（放回原位置不顯示），並可點擊圖示停用／啟用來源。預設順序：`QQ 音樂 → 網易雲音樂 → 酷狗音樂 → 汽水音樂 → LRCLIB → Musixmatch`。
-- **環境自檢與一鍵修復**：新增 `DependencyDialog` 與 `DependencyService`，於首次開啟缺檔或汽水服務啟動失敗時彈出一鍵安裝／修復視窗；設定頁新增「啟動靜默自檢」開關（預設關閉）。
-- **簡繁體自動轉換**：預設關閉，開啟後可選擇 **繁體** 或 **简体**，歌詞即時自動轉換。
-- **時間軸偏移記憶**：各來源內建基線偏移，支援 `Ctrl + Alt + ← / →`（±10 ms）微調並自動學習記憶。
+- **即時液態玻璃水滴折射（`LiquidGlassRefraction.cs`）**：採用 Windows `WDA_EXCLUDEFROMCAPTURE` + `BitBlt` 與預計算圓角矩形 **SDF 四分之一圓弧透鏡 LUT**，實現真實邊緣折彎扭曲、微弱 RGB 色散與 4 層光學高光／焦散疊層。
+- **玻璃微調滑桿與半透明設定 UI**：設定視窗同步套用即時液態玻璃折射，內層區域卡片與輸入框全面改為半透明毛玻璃；新增 **玻璃厚度**、**邊緣扭曲強度** 與 **色散強度** 滑桿。
+- **跟隨即時螢幕刷新率**：預設自動偵測螢幕 Hz（Win32 `EnumDisplaySettings`）並統一同步渲染／形變／折射計時器；關閉後可用 **`30–240 Hz` 滑桿與輸入框**（自動校正不合法輸入）。
+- **指定 GPU 渲染**：預設 **自動**，筆電用戶可選 **內顯（省電）** 或 **獨顯（高效能）**（透過 Windows `UserGpuPreferences`，顯示偵測顯卡名稱，重啟後生效）。
+- **首次開啟自動置中**：設定檔為空或座標無效時，依目前螢幕工作區解析度自動置於頂部中央。
+- **高效能即時形變折射開關**：預設關閉（省效能且不拉扯變形），開啟後形變期間仍逐幀即時運算折射。
 
 ### 優化與修正
-- **逐字平滑漸層動畫**：改為逐字即時調整漸層速度以消除跳動卡頓感，並將設定名稱更名為 **「啟用逐字歌詞」**。
-- **LRCLIB 逐字優先**：若 LRCLIB 具備逐字同步（word-synced）內容，將優先於行同步顯示。
-- **汽水服務與切歌穩定性修正**：自動修補上游 `qishui-api` `server.js` 啟動崩潰問題，改用並行快速埠號探測，並修正切換歌曲後偶發卡在標題與作者無歌詞的死鎖問題。
+- **滑順 `EaseOutCubic` 形變動畫**：改為先算好目標尺寸再播放單次 240 ms 時間曲線動畫，並修正一般模式形變期間的拉扯變形與突兀閃透明問題。
+- **過渡模糊度連動**：將折射柔化程度與形變過渡透明度改為連動 **液態玻璃模糊度**（`EdgeBlurRadius`）。
+- **強化歌名、歌手與長度校驗**：加入歌手明確不符扣分（`-30`）、Live／DJ／翻唱／伴奏等版本關鍵字扣分（`-25`）、更嚴格的標題比例與時長校驗，並升級快取版本（`v2|`）以自動重抓正確歌詞。
+- **修復開關套用**：修正單獨切換「高效能即時形變折射」與「跟隨即時螢幕刷新率」開關未儲存生效的問題。
 
 ### 系統需求
 - Windows 10 / 11（x64）
