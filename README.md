@@ -2,10 +2,6 @@
 
 A lightweight Windows desktop lyrics overlay for Spotify featuring a C++ SMTC backend and a C# WPF frontend with **Liquid Glass** / **Acrylic** materials and automatic multi-source synced & word-by-word lyrics.
 
-![Playing Never Gonna Give You Up on Dynamic Island](docs/images/preview-island-nggyu.png)
-
-![UI States and Settings Overview](docs/images/preview-ui-states.png)
-
 ---
 
 ## Features
