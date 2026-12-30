@@ -153,6 +153,62 @@ namespace SpotifyLyricsIsland
             SetWindowRgn(hwnd, IntPtr.Zero, true);
         }
 
+        public static int GetCurrentDisplayRefreshRateHz()
+        {
+            try
+            {
+                var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+                if (EnumDisplaySettings(null, ENUM_CURRENT_SETTINGS, ref dm) && dm.dmDisplayFrequency >= 24 && dm.dmDisplayFrequency <= 500)
+                {
+                    return dm.dmDisplayFrequency;
+                }
+            }
+            catch { }
+            return 60;
+        }
+
+        private const int ENUM_CURRENT_SETTINGS = -1;
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+        private struct DEVMODE
+        {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string dmDeviceName;
+            public short dmSpecVersion;
+            public short dmDriverVersion;
+            public short dmSize;
+            public short dmDriverExtra;
+            public int dmFields;
+            public int dmPositionX;
+            public int dmPositionY;
+            public int dmDisplayOrientation;
+            public int dmDisplayFixedOutput;
+            public short dmColor;
+            public short dmDuplex;
+            public short dmYResolution;
+            public short dmTTOption;
+            public short dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string dmFormName;
+            public short dmLogPixels;
+            public int dmBitsPerPel;
+            public int dmPelsWidth;
+            public int dmPelsHeight;
+            public int dmDisplayFlags;
+            public int dmDisplayFrequency;
+            public int dmICMMethod;
+            public int dmICMIntent;
+            public int dmMediaType;
+            public int dmDitherType;
+            public int dmReserved1;
+            public int dmReserved2;
+            public int dmPanningWidth;
+            public int dmPanningHeight;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool EnumDisplaySettings(string? lpszDeviceName, int iModeNum, ref DEVMODE lpDevMode);
+
         public static void SetClickThrough(Window window, bool enable)
         {
             var hwnd = new WindowInteropHelper(window).Handle;
@@ -167,6 +223,65 @@ namespace SpotifyLyricsIsland
             {
                 SetWindowLong(hwnd, GWL_EXSTYLE, (extendedStyle & ~WS_EX_TRANSPARENT) | WS_EX_TOOLWINDOW);
             }
+        }
+    }
+
+    // =========================================================================
+    // Windows DirectX 單一程式 GPU 偏好設定（HKCU，免管理員權限，重啟後生效）
+    // =========================================================================
+    internal static class GpuPreferenceHelper
+    {
+        private const string DirectXPrefsKey = @"Software\Microsoft\DirectX\UserGpuPreferences";
+        private const string DisplayClassKey = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+
+        public static void Apply(GpuRenderPreference pref)
+        {
+            try
+            {
+                string? exePath = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(exePath)) return;
+
+                using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(DirectXPrefsKey, writable: true);
+                if (key == null) return;
+
+                switch (pref)
+                {
+                    case GpuRenderPreference.PowerSaving:
+                        key.SetValue(exePath, "GpuPreference=1;", Microsoft.Win32.RegistryValueKind.String);
+                        break;
+                    case GpuRenderPreference.HighPerformance:
+                        key.SetValue(exePath, "GpuPreference=2;", Microsoft.Win32.RegistryValueKind.String);
+                        break;
+                    default:
+                        if (key.GetValue(exePath) != null)
+                            key.DeleteValue(exePath, throwOnMissingValue: false);
+                        break;
+                }
+            }
+            catch { }
+        }
+
+        public static System.Collections.Generic.List<string> GetInstalledGpuNames()
+        {
+            var result = new System.Collections.Generic.List<string>();
+            try
+            {
+                using var root = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(DisplayClassKey);
+                if (root == null) return result;
+
+                foreach (string subName in root.GetSubKeyNames())
+                {
+                    if (subName.Length != 4) continue;
+                    using var sub = root.OpenSubKey(subName);
+                    string? desc = sub?.GetValue("DriverDesc") as string;
+                    if (string.IsNullOrWhiteSpace(desc)) continue;
+                    if (desc.Contains("Basic Display", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (desc.Contains("Indirect", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!result.Contains(desc)) result.Add(desc);
+                }
+            }
+            catch { }
+            return result;
         }
     }
 

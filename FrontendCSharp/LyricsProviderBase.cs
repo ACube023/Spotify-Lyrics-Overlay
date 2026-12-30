@@ -147,7 +147,7 @@ namespace SpotifyLyricsIsland
                 "SpotifyLyricsIsland", "cache", "providers");
             Directory.CreateDirectory(dir);
 
-            string rawKey = $"{CachePrefix}|{Clean(title)}|{Clean(PrimaryArtist(artist))}|{durationMs / 1000}";
+            string rawKey = $"v2|{CachePrefix}|{Clean(title)}|{Clean(PrimaryArtist(artist))}|{durationMs / 1000}";
             byte[] hash = SHA1.HashData(Encoding.UTF8.GetBytes(rawKey));
             string hex = Convert.ToHexString(hash).ToLowerInvariant()[..16];
             return Path.Combine(dir, $"{CachePrefix}_{hex}.json");
@@ -242,10 +242,16 @@ namespace SpotifyLyricsIsland
             return set;
         }
 
+        private static readonly Regex VariantKeywordRegex = new(
+            @"(?:\b(?:live|dj|remix|cover|instrumental|karaoke|ktv|acoustic|sped\s*up|speed\s*up|slowed|reverb|demo|edit)\b|翻唱|伴奏|純音樂|纯音乐|現場|现场|演唱會|演唱会|戲腔|版)",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
         /// <summary>
-        /// 標題完全相同 +40 / 互相包含 +22 / 不相關 -1（直接淘汰）；
-        /// 歌手相同 +25 / 包含 +12；
-        /// 時長差 ≤2s +25、≤6s +15、≤15s +6、>30s -20。門檻 60 分。
+        /// 嚴格校驗標題、歌手、版本關鍵字與歌曲長度：
+        /// 標題完全相同 +45 / 長度比例 ≥0.55 之包含 +24 / 其他 -1（直接淘汰）；
+        /// 歌手相同 +35 / 部分重疊 +18 / 明確不符 -30（阻擋翻唱或同名不同人）；
+        /// 目標無 Live/DJ/伴奏/翻唱 等字樣但候選有 -25；
+        /// 時長差 ≤1.5s +25、≤4s +18、≤8s +8、≤12s 0、>12s -25、>25s -45。門檻 60 分。
         /// </summary>
         public static int Score(
             string targetTitle, string targetArtist, long targetDurMs,
@@ -257,23 +263,28 @@ namespace SpotifyLyricsIsland
             int titleScore;
             if (tSet.Count == 0 || gtSet.Count == 0)
             {
-                titleScore = -1;
+                return -1;
             }
             else if (tSet.Overlaps(gtSet))
             {
-                titleScore = 40;
-            }
-            else if (tSet.Any(t => gtSet.Any(g => g.Contains(t) || t.Contains(g))))
-            {
-                titleScore = 22;
+                titleScore = 45;
             }
             else
             {
-                return -1;
+                bool goodContain = tSet.Any(t => gtSet.Any(g =>
+                {
+                    if (!g.Contains(t) && !t.Contains(g)) return false;
+                    int minLen = Math.Min(t.Length, g.Length);
+                    int maxLen = Math.Max(t.Length, g.Length);
+                    return maxLen > 0 && (double)minLen / maxLen >= 0.55;
+                }));
+                if (!goodContain) return -1;
+                titleScore = 24;
             }
 
             int score = titleScore;
 
+            // 歌手嚴格校驗：明確不符扣 30 分，避免「愛在西元前 周杰倫」匹配到同名或翻唱曲
             if (!string.IsNullOrWhiteSpace(targetArtist) && !string.IsNullOrWhiteSpace(gotArtist))
             {
                 var aSet = BuildScriptVariants(targetArtist);
@@ -281,23 +292,51 @@ namespace SpotifyLyricsIsland
                 var gaSet = BuildScriptVariants(gotArtist);
                 aSet.UnionWith(paSet);
 
+                // 也把候選者的多位歌手拆開比對（例如 "周杰倫, XXX"）
+                foreach (var part in ArtistSplitRegex.Split(gotArtist))
+                {
+                    if (!string.IsNullOrWhiteSpace(part))
+                        gaSet.UnionWith(BuildScriptVariants(part));
+                }
+
                 if (aSet.Overlaps(gaSet))
                 {
-                    score += 25;
+                    score += 35;
                 }
-                else if (aSet.Any(a => gaSet.Any(g => g.Contains(a) || a.Contains(g))))
+                else if (aSet.Any(a => gaSet.Any(g =>
                 {
-                    score += 12;
+                    if (a.Length < 2 || g.Length < 2) return false;
+                    if (!g.Contains(a) && !a.Contains(g)) return false;
+                    int minLen = Math.Min(a.Length, g.Length);
+                    int maxLen = Math.Max(a.Length, g.Length);
+                    return maxLen > 0 && (double)minLen / maxLen >= 0.5;
+                })))
+                {
+                    score += 18;
+                }
+                else
+                {
+                    score -= 30;
                 }
             }
 
+            // 版本關鍵字差異懲罰（目標是原曲但候選是 Live / DJ / 伴奏 / 翻唱 / Remix）
+            if (!string.IsNullOrWhiteSpace(gotTitle) && !VariantKeywordRegex.IsMatch(targetTitle ?? ""))
+            {
+                if (VariantKeywordRegex.IsMatch(gotTitle))
+                    score -= 25;
+            }
+
+            // 歌曲長度嚴格校驗
             if (targetDurMs > 0 && gotDurMs > 0)
             {
                 double diffSec = Math.Abs(targetDurMs - gotDurMs) / 1000.0;
-                if (diffSec <= 2.0) score += 25;
-                else if (diffSec <= 6.0) score += 15;
-                else if (diffSec <= 15.0) score += 6;
-                else if (diffSec > 30.0) score -= 20;
+                if (diffSec <= 1.5) score += 25;
+                else if (diffSec <= 4.0) score += 18;
+                else if (diffSec <= 8.0) score += 8;
+                else if (diffSec <= 12.0) score += 0;
+                else if (diffSec <= 25.0) score -= 25;
+                else score -= 45;
             }
 
             return score;

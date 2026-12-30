@@ -21,6 +21,8 @@ namespace SpotifyLyricsIsland
         private Process? _cppBackendProcess;
         private readonly LyricsService _lyrics;
         private readonly AudioVolumeMonitor _audioMonitor = new();
+        private readonly LiquidGlassRefraction _glassRefraction = new();
+        private DispatcherTimer? _glassRefractionTimer;
         private NotifyIcon? _trayIcon;
         private AppSettings _settings;
         private SettingsWindow? _settingsWindow;
@@ -81,6 +83,12 @@ namespace SpotifyLyricsIsland
         // =========================================================================
         private readonly DispatcherTimer _islandPhysicsTimer;
         private bool _isIslandMorphing = false;
+        private double _refractionOpacityCur = 1.0;
+        private double _morphStartW;
+        private double _morphStartH;
+        private double _morphStartR;
+        private long _morphStartTick;
+        private const double MorphDurationMs = 240.0;
         private double _curWidth;
         private double _curHeight;
         private double _curRadius;
@@ -115,6 +123,7 @@ namespace SpotifyLyricsIsland
             RootGrid.Clip = _clipGeometry;
 
             RestoreWindowPosition();
+            GpuPreferenceHelper.Apply(_settings.GpuPreference);
             SetupTrayIcon();
 
             // 管線 1：歌詞動畫與時間軸同步 (60Hz，不碰視窗幾何與 DWM)
@@ -131,33 +140,45 @@ namespace SpotifyLyricsIsland
             };
             _islandPhysicsTimer.Tick += IslandPhysicsTimer_Tick;
 
+            // 管線 3：Liquid Glass 即時水滴折射扭曲 (60Hz Render 優先度，靜止時雜湊快取跳過重算，幾乎零負載)
+            _glassRefractionTimer = new DispatcherTimer(DispatcherPriority.Render)
+            {
+                Interval = TimeSpan.FromMilliseconds(16)
+            };
+            _glassRefractionTimer.Tick += GlassRefractionTimer_Tick;
+
+            LocationChanged += (_, _) =>
+            {
+                if (_settings.IsIslandMode && _settings.MaterialStyle == BackdropMaterialStyle.LiquidGlass)
+                    UpdateLiquidGlassRefractionFrame();
+            };
+
             Loaded += MainWindow_Loaded;
             Closed += MainWindow_Closed;
         }
 
         private void RestoreWindowPosition()
         {
-            var screenWidth = SystemParameters.PrimaryScreenWidth;
-            if (_settings.WindowCenterX >= 80 && _settings.WindowCenterX <= screenWidth - 80)
+            var workArea = SystemParameters.WorkArea;
+            if (_settings.WindowCenterX >= workArea.Left + 80 && _settings.WindowCenterX <= workArea.Right - 80)
             {
                 _anchorCenterX = _settings.WindowCenterX;
+                Left = _anchorCenterX - Width / 2.0;
+                Top = Math.Clamp(_settings.WindowTop, workArea.Top, Math.Max(workArea.Top + 40, workArea.Bottom - 100));
             }
             else
             {
-                _anchorCenterX = screenWidth / 2.0;
-                _settings.WindowCenterX = _anchorCenterX;
+                // 首次開啟（設定檔為空或無效座標）自動偵測螢幕解析度並置於頂部中央
+                PositionAtTopCenter();
             }
-
-            Left = _anchorCenterX - Width / 2.0;
-            Top = Math.Clamp(_settings.WindowTop, 0, Math.Max(40, SystemParameters.PrimaryScreenHeight - 100));
         }
 
         private void PositionAtTopCenter()
         {
-            var screenWidth = SystemParameters.PrimaryScreenWidth;
-            _anchorCenterX = screenWidth / 2.0;
+            var workArea = SystemParameters.WorkArea;
+            _anchorCenterX = workArea.Left + workArea.Width / 2.0;
             Left = _anchorCenterX - Width / 2.0;
-            Top = 14;
+            Top = workArea.Top + 14;
             _settings.WindowCenterX = _anchorCenterX;
             _settings.WindowTop = Top;
             _settings.Save();
@@ -291,6 +312,15 @@ namespace SpotifyLyricsIsland
         // =========================================================================
         private void RequestIslandMorph(double newWidth, double newHeight, double newRadius, bool immediate = false)
         {
+            // 若目標尺寸幾乎未變動，避免中途打斷正在播放的緩動動畫
+            if (!immediate &&
+                Math.Abs(newWidth - _targetWidth) < 0.8 &&
+                Math.Abs(newHeight - _targetHeight) < 0.8 &&
+                Math.Abs(newRadius - _targetRadius) < 0.8)
+            {
+                return;
+            }
+
             _targetWidth = newWidth;
             _targetHeight = newHeight;
             _targetRadius = newRadius;
@@ -305,24 +335,28 @@ namespace SpotifyLyricsIsland
                 return;
             }
 
+            // 先快照起點與時間，一次性播放平順的 EaseOutCubic 動畫（不受幀率波動影響）
+            _morphStartW = _curWidth;
+            _morphStartH = _curHeight;
+            _morphStartR = _curRadius;
+            _morphStartTick = Environment.TickCount64;
             _isIslandMorphing = true;
         }
 
         private void IslandPhysicsTimer_Tick(object? sender, EventArgs e)
         {
-            // 1. 動態島寬高與圓角獨立彈簧插值
+            // 1. 動態島寬高與圓角：固定起點→終點的 EaseOutCubic 時間曲線，一次到位不卡頓
             if (_isIslandMorphing)
             {
-                const double lerpFactor = 0.25;
-                double dw = _targetWidth - _curWidth;
-                double dh = _targetHeight - _curHeight;
-                double dr = _targetRadius - _curRadius;
+                double elapsed = Math.Max(0.0, Environment.TickCount64 - _morphStartTick);
+                double t = Math.Clamp(elapsed / MorphDurationMs, 0.0, 1.0);
+                double eased = 1.0 - Math.Pow(1.0 - t, 3.0);
 
-                if (Math.Abs(dw) > 0.35 || Math.Abs(dh) > 0.35 || Math.Abs(dr) > 0.35)
+                if (t < 1.0)
                 {
-                    _curWidth += dw * lerpFactor;
-                    _curHeight += dh * lerpFactor;
-                    _curRadius += dr * lerpFactor;
+                    _curWidth = _morphStartW + (_targetWidth - _morphStartW) * eased;
+                    _curHeight = _morphStartH + (_targetHeight - _morphStartH) * eased;
+                    _curRadius = _morphStartR + (_targetRadius - _morphStartR) * eased;
                     ApplyIslandGeometry(_curWidth, _curHeight, _curRadius, isFinalFrame: false);
                 }
                 else
@@ -332,6 +366,7 @@ namespace SpotifyLyricsIsland
                     _curRadius = _targetRadius;
                     _isIslandMorphing = false;
                     ApplyIslandGeometry(_curWidth, _curHeight, _curRadius, isFinalFrame: true);
+                    UpdateLiquidGlassRefractionFrame(forceRefresh: true);
                 }
             }
 
@@ -1384,35 +1419,49 @@ namespace SpotifyLyricsIsland
                 if (isLiquidGlass)
                 {
                     double hi = Math.Clamp(_settings.LiquidGlassHighlight, 0.0, 1.0);
-                    byte topAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 185 + 24), 22, 220);
-                    byte botAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 215 + 20), 26, 236);
+                    // 降低霧濁底色，讓即時水滴折射層與 DWM 背景模糊透出，配合多層高光/焦散呈現厚玻璃折射感
+                    byte topAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 115 + 14), 12, 165);
+                    byte midAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 132 + 12), 14, 178);
+                    byte botAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 155 + 14), 18, 196);
 
                     var bg = new LinearGradientBrush
                     {
-                        StartPoint = new System.Windows.Point(0.1, 0),
-                        EndPoint = new System.Windows.Point(0.9, 1)
+                        StartPoint = new System.Windows.Point(0.2, 0),
+                        EndPoint = new System.Windows.Point(0.8, 1)
                     };
-                    bg.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(topAlpha, 0x20, 0x24, 0x2E), 0.0));
-                    bg.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(botAlpha, 0x10, 0x12, 0x18), 1.0));
+                    bg.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(topAlpha, 0x26, 0x2A, 0x36), 0.0));
+                    bg.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(midAlpha, 0x15, 0x18, 0x22), 0.48));
+                    bg.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(botAlpha, 0x0C, 0x0F, 0x17), 1.0));
                     IslandBorder.Background = bg;
 
-                    byte rimTop = (byte)Math.Clamp((int)Math.Round(68 + hi * 96), 40, 180);
-                    byte rimBot = (byte)Math.Clamp((int)Math.Round(28 + hi * 52), 20, 110);
+                    // 菲涅爾高光外框：左上銳利白光、中段收暗、右下冰藍回光
+                    byte rimTop = (byte)Math.Clamp((int)Math.Round(105 + hi * 115), 60, 235);
+                    byte rimUpper = (byte)Math.Clamp((int)Math.Round(34 + hi * 38), 18, 90);
+                    byte rimBot = (byte)Math.Clamp((int)Math.Round(55 + hi * 80), 30, 165);
                     var borderBrush = new LinearGradientBrush
                     {
                         StartPoint = new System.Windows.Point(0, 0),
                         EndPoint = new System.Windows.Point(1, 1)
                     };
-                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(rimTop, 255, 255, 255), 0.0));
-                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(24, 255, 255, 255), 0.5));
-                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(rimBot, 210, 228, 255), 1.0));
+                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(rimTop, 255, 252, 255), 0.0));
+                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(rimUpper, 255, 255, 255), 0.28));
+                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(18, 200, 220, 255), 0.56));
+                    borderBrush.GradientStops.Add(new GradientStop(System.Windows.Media.Color.FromArgb(rimBot, 198, 226, 255), 1.0));
                     IslandBorder.BorderBrush = borderBrush;
 
                     LiquidGlassSpecularLayer.Visibility = Visibility.Visible;
-                    LiquidGlassSpecularLayer.Opacity = 0.25 + hi * 0.75;
+                    LiquidGlassSpecularLayer.Opacity = 0.35 + hi * 0.65;
+                    LiquidGlassRefractionImage.Visibility = Visibility.Visible;
+                    _glassRefraction.SetEnabled(this, true);
+                    _glassRefractionTimer?.Start();
+                    UpdateLiquidGlassRefractionFrame();
                 }
                 else
                 {
+                    _glassRefractionTimer?.Stop();
+                    _glassRefraction.SetEnabled(this, false);
+                    LiquidGlassRefractionImage.Visibility = Visibility.Collapsed;
+                    LiquidGlassRefractionImage.Source = null;
                     byte topAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 215), 10, 235);
                     byte botAlpha = (byte)Math.Clamp((int)Math.Round(opacity01 * 240), 14, 248);
 
@@ -1447,6 +1496,10 @@ namespace SpotifyLyricsIsland
                 IslandBorder.Background = System.Windows.Media.Brushes.Transparent;
                 IslandBorder.BorderThickness = new Thickness(0);
                 LiquidGlassSpecularLayer.Visibility = Visibility.Collapsed;
+                LiquidGlassRefractionImage.Visibility = Visibility.Collapsed;
+                LiquidGlassRefractionImage.Source = null;
+                _glassRefractionTimer?.Stop();
+                _glassRefraction.SetEnabled(this, false);
                 InnerEdgeBlurRim.Visibility = Visibility.Collapsed;
                 LeftIndicator.Visibility = Visibility.Collapsed;
                 BtnModeToggle.Content = IsEn ? "Plain" : "純/島";
@@ -1474,6 +1527,7 @@ namespace SpotifyLyricsIsland
                 if (c != null) _multiWordCache[_activeLineIndex] = c;
             }
             _lastMaskPxW = -2;
+            ApplyRefreshRateTimers();
             RecalculateTargetDimensions(immediate: !animate);
         }
 
@@ -1665,10 +1719,71 @@ namespace SpotifyLyricsIsland
             _trayIcon.ContextMenuStrip = menu;
         }
 
+        private void ApplyRefreshRateTimers()
+        {
+            int hz = _settings.GetEffectiveRefreshRateHz();
+            var interval = TimeSpan.FromMilliseconds(Math.Max(4.0, 1000.0 / hz));
+            _lyricsRenderTimer.Interval = interval;
+            _islandPhysicsTimer.Interval = interval;
+            if (_glassRefractionTimer != null)
+                _glassRefractionTimer.Interval = interval;
+        }
+
+        private void GlassRefractionTimer_Tick(object? sender, EventArgs e)
+        {
+            UpdateLiquidGlassRefractionFrame();
+        }
+
+        private void UpdateLiquidGlassRefractionFrame(bool forceRefresh = false)
+        {
+            if (!_settings.IsIslandMode || _settings.MaterialStyle != BackdropMaterialStyle.LiquidGlass)
+                return;
+            if (Visibility != Visibility.Visible || WindowState == WindowState.Minimized)
+                return;
+
+            double blur01 = Math.Clamp(_settings.EdgeBlurRadius / 24.0, 0.0, 1.0);
+
+            // 一般模式：形變動畫期間不重算高負載 LUT，改依液態玻璃模糊度平滑調整過渡透明度
+            if (_isIslandMorphing && !_settings.HighPerfRealtimeMorphRefraction)
+            {
+                double morphMinOpacity = 0.16 + blur01 * 0.44;
+                _refractionOpacityCur += (morphMinOpacity - _refractionOpacityCur) * 0.18;
+                LiquidGlassRefractionImage.Opacity = _refractionOpacityCur;
+                return;
+            }
+
+            double radius = IslandBorder.CornerRadius.TopLeft;
+            if (_glassRefraction.Update(
+                this,
+                radius,
+                _settings.LiquidGlassHighlight,
+                _settings.LiquidGlassThickness,
+                _settings.LiquidGlassDistortion,
+                _settings.LiquidGlassDispersion,
+                blur01,
+                insetDip: 0.0,
+                darkTint: true,
+                forceRefresh: forceRefresh))
+            {
+                if (!ReferenceEquals(LiquidGlassRefractionImage.Source, _glassRefraction.Output))
+                {
+                    LiquidGlassRefractionImage.Source = _glassRefraction.Output;
+                }
+            }
+            if (_refractionOpacityCur < 0.995)
+            {
+                _refractionOpacityCur += (1.0 - _refractionOpacityCur) * 0.24;
+                if (_refractionOpacityCur > 0.995) _refractionOpacityCur = 1.0;
+                LiquidGlassRefractionImage.Opacity = _refractionOpacityCur;
+            }
+        }
+
         private void MainWindow_Closed(object? sender, EventArgs e)
         {
             _lyricsRenderTimer.Stop();
             _islandPhysicsTimer.Stop();
+            _glassRefractionTimer?.Stop();
+            _glassRefraction.Dispose();
             _audioMonitor.Dispose();
             _lyrics.Dispose();
 

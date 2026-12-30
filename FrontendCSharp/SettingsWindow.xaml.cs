@@ -104,12 +104,25 @@ namespace SpotifyLyricsIsland
             RbMatLiquidGlass.IsChecked = _settings.MaterialStyle == BackdropMaterialStyle.LiquidGlass;
             RbMatAcrylic.IsChecked = _settings.MaterialStyle == BackdropMaterialStyle.Acrylic;
 
+            RbGpuAuto.IsChecked = _settings.GpuPreference == GpuRenderPreference.Auto;
+            RbGpuIgpu.IsChecked = _settings.GpuPreference == GpuRenderPreference.PowerSaving;
+            RbGpuDgpu.IsChecked = _settings.GpuPreference == GpuRenderPreference.HighPerformance;
+
             SldMultiLines.Value = _settings.MultiLineCount;
             SldFontSize.Value = _settings.PrimaryFontSize;
             SldSecFontSize.Value = _settings.SecondaryFontSize;
             SldTransparency.Value = _settings.AcrylicTransparency;
             SldBlur.Value = _settings.EdgeBlurRadius;
             SldGlassHighlight.Value = _settings.LiquidGlassHighlight;
+            SldGlassThickness.Value = _settings.LiquidGlassThickness;
+            SldGlassDistortion.Value = _settings.LiquidGlassDistortion;
+            SldGlassDispersion.Value = _settings.LiquidGlassDispersion;
+            ChkHighPerfMorphRefraction.IsChecked = _settings.HighPerfRealtimeMorphRefraction;
+            ChkFollowRefreshRate.IsChecked = _settings.FollowDisplayRefreshRate;
+            int initHz = Math.Clamp(_settings.TargetRefreshRateHz <= 0 ? Win32AcrylicHelper.GetCurrentDisplayRefreshRateHz() : _settings.TargetRefreshRateHz, 30, 240);
+            SldRefreshRateHz.Value = initHz;
+            TxtRefreshRateHz.Text = initHz.ToString();
+            ManualRefreshRatePanel.Visibility = _settings.FollowDisplayRefreshRate ? Visibility.Collapsed : Visibility.Visible;
             SldWidth.Value = _settings.IslandWidth;
             SldMultiMaxWidth.Value = _settings.MaxAdaptiveWidth;
             SldOffset.Value = _settings.LyricOffsetMs;
@@ -161,39 +174,101 @@ namespace SpotifyLyricsIsland
             if (isGlass)
             {
                 double hi = Math.Clamp(_settings.LiquidGlassHighlight, 0.0, 1.0);
-                byte baseTop = (byte)Math.Clamp((int)Math.Round((1.0 - trans) * 185 + 32), 48, 225);
-                byte baseBot = (byte)Math.Clamp((int)Math.Round((1.0 - trans) * 210 + 28), 40, 238);
+                byte baseTop = (byte)Math.Clamp((int)Math.Round((1.0 - trans) * 145 + 26), 36, 200);
+                byte baseBot = (byte)Math.Clamp((int)Math.Round((1.0 - trans) * 170 + 24), 34, 215);
 
                 var bg = new LinearGradientBrush
                 {
                     StartPoint = new Point(0.0, 0.0),
                     EndPoint = new Point(1.0, 1.0)
                 };
-                bg.GradientStops.Add(new GradientStop(Color.FromArgb(baseTop, 0x1D, 0x20, 0x29), 0.0));
-                bg.GradientStops.Add(new GradientStop(Color.FromArgb(baseBot, 0x11, 0x12, 0x17), 1.0));
+                bg.GradientStops.Add(new GradientStop(Color.FromArgb(baseTop, 0x1D, 0x21, 0x2C), 0.0));
+                bg.GradientStops.Add(new GradientStop(Color.FromArgb(baseBot, 0x0E, 0x10, 0x17), 1.0));
                 MainCard.Background = bg;
 
-                byte rimTop = (byte)Math.Clamp((int)Math.Round(65 + hi * 95), 40, 175);
-                byte rimBot = (byte)Math.Clamp((int)Math.Round(30 + hi * 55), 20, 110);
+                byte rimTop = (byte)Math.Clamp((int)Math.Round(95 + hi * 115), 55, 225);
+                byte rimBot = (byte)Math.Clamp((int)Math.Round(45 + hi * 75), 28, 155);
                 var border = new LinearGradientBrush
                 {
                     StartPoint = new Point(0.0, 0.0),
                     EndPoint = new Point(1.0, 1.0)
                 };
-                border.GradientStops.Add(new GradientStop(Color.FromArgb(rimTop, 255, 255, 255), 0.0));
-                border.GradientStops.Add(new GradientStop(Color.FromArgb(24, 255, 255, 255), 0.5));
-                border.GradientStops.Add(new GradientStop(Color.FromArgb(rimBot, 210, 228, 255), 1.0));
+                border.GradientStops.Add(new GradientStop(Color.FromArgb(rimTop, 255, 252, 255), 0.0));
+                border.GradientStops.Add(new GradientStop(Color.FromArgb(24, 220, 235, 255), 0.52));
+                border.GradientStops.Add(new GradientStop(Color.FromArgb(rimBot, 198, 226, 255), 1.0));
                 MainCard.BorderBrush = border;
 
                 SettingsGlassSpecular.Visibility = Visibility.Visible;
-                SettingsGlassSpecular.Opacity = 0.28 + hi * 0.72;
+                SettingsGlassSpecular.Opacity = 0.35 + hi * 0.65;
+                SettingsGlassRefractionImage.Visibility = Visibility.Visible;
+                StartSettingsGlassRefraction();
             }
             else
             {
+                StopSettingsGlassRefraction();
                 byte alpha = (byte)Math.Clamp((int)Math.Round((1.0 - trans * 0.55) * 245), 120, 248);
                 MainCard.Background = new SolidColorBrush(Color.FromArgb(alpha, 0x12, 0x12, 0x16));
                 MainCard.BorderBrush = new SolidColorBrush(Color.FromArgb(0x28, 255, 255, 255));
                 SettingsGlassSpecular.Visibility = Visibility.Collapsed;
+                SettingsGlassRefractionImage.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private readonly LiquidGlassRefraction _settingsRefraction = new();
+        private System.Windows.Threading.DispatcherTimer? _settingsRefractionTimer;
+        private bool _settingsRefractionHooked;
+
+        private void StartSettingsGlassRefraction()
+        {
+            if (!_settingsRefractionHooked)
+            {
+                _settingsRefractionHooked = true;
+                LocationChanged += (_, _) => UpdateSettingsGlassRefractionFrame();
+                Closed += (_, _) =>
+                {
+                    _settingsRefractionTimer?.Stop();
+                    _settingsRefraction.Dispose();
+                };
+            }
+
+            if (_settingsRefractionTimer == null)
+            {
+                _settingsRefractionTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render)
+                {
+                    Interval = TimeSpan.FromMilliseconds(24)
+                };
+                _settingsRefractionTimer.Tick += (_, _) => UpdateSettingsGlassRefractionFrame();
+            }
+            _settingsRefraction.SetEnabled(this, true);
+            _settingsRefractionTimer.Start();
+            UpdateSettingsGlassRefractionFrame();
+        }
+
+        private void StopSettingsGlassRefraction()
+        {
+            _settingsRefractionTimer?.Stop();
+            _settingsRefraction.SetEnabled(this, false);
+            SettingsGlassRefractionImage.Source = null;
+        }
+
+        private void UpdateSettingsGlassRefractionFrame()
+        {
+            if (_settings.MaterialStyle != BackdropMaterialStyle.LiquidGlass) return;
+            if (!IsLoaded || Visibility != Visibility.Visible || WindowState == WindowState.Minimized) return;
+
+            if (_settingsRefraction.Update(
+                this,
+                cornerRadiusDip: 20.0,
+                _settings.LiquidGlassHighlight,
+                _settings.LiquidGlassThickness,
+                _settings.LiquidGlassDistortion,
+                _settings.LiquidGlassDispersion,
+                Math.Clamp(_settings.EdgeBlurRadius / 24.0, 0.0, 1.0),
+                insetDip: 24.0,
+                darkTint: true))
+            {
+                if (!ReferenceEquals(SettingsGlassRefractionImage.Source, _settingsRefraction.Output))
+                    SettingsGlassRefractionImage.Source = _settingsRefraction.Output;
             }
         }
 
@@ -224,6 +299,22 @@ namespace SpotifyLyricsIsland
                 RbMatLiquidGlass.Content = "Liquid Glass";
                 RbMatAcrylic.Content = "Acrylic";
                 LblGlassHighlightTitle.Text = "Liquid Glass Refraction Highlight";
+                LblGlassThicknessTitle.Text = "Glass Thickness";
+                LblGlassDistortionTitle.Text = "Edge Distortion";
+                LblGlassDispersionTitle.Text = "Chromatic Dispersion";
+                LblHighPerfMorphTitle.Text = "Real-Time Morph Refraction (High Perf)";
+                LblHighPerfMorphSub.Text = "Default OFF (low CPU, avoids stretched artifacts); ON recalculates refraction every morph frame";
+                LblFollowRefreshTitle.Text = "Follow Display Refresh Rate";
+                LblFollowRefreshSub.Text = $"Detected monitor: {Win32AcrylicHelper.GetCurrentDisplayRefreshRateHz()} Hz";
+                LblRefreshRateTitle.Text = "Target Refresh Rate (30–240 Hz)";
+                var gpusEn = GpuPreferenceHelper.GetInstalledGpuNames();
+                LblGpuPrefTitle.Text = "GPU Rendering Preference (restart required)";
+                LblGpuPrefSub.Text = gpusEn.Count > 0
+                    ? $"Detected: {string.Join(" · ", gpusEn)}"
+                    : "Default Auto; choose Power Saving (iGPU) or High Performance (dGPU)";
+                RbGpuAuto.Content = "Auto";
+                RbGpuIgpu.Content = "iGPU";
+                RbGpuDgpu.Content = "dGPU";
                 LblAdaptiveTitle.Text = "Real-Time Adaptive Width";
                 LblAdaptiveSub.Text = "Applies to both Dynamic Island & plain lyrics full-line mode";
                 LblMaxAdaptiveTitle.Text = "Max Adaptive Width";
@@ -305,6 +396,22 @@ namespace SpotifyLyricsIsland
                 RbMatLiquidGlass.Content = "液態玻璃";
                 RbMatAcrylic.Content = "壓克力";
                 LblGlassHighlightTitle.Text = "液態玻璃折射高光強度";
+                LblGlassThicknessTitle.Text = "玻璃厚度";
+                LblGlassDistortionTitle.Text = "邊緣扭曲強度";
+                LblGlassDispersionTitle.Text = "色散強度";
+                LblHighPerfMorphTitle.Text = "高效能即時形變折射";
+                LblHighPerfMorphSub.Text = "預設關閉（省效能且不拉扯變形）；開啟後形變中仍逐幀即時運算";
+                LblFollowRefreshTitle.Text = "跟隨即時螢幕刷新率";
+                LblFollowRefreshSub.Text = $"偵測到目前螢幕：{Win32AcrylicHelper.GetCurrentDisplayRefreshRateHz()} Hz";
+                LblRefreshRateTitle.Text = "目標更新率 (30–240 Hz)";
+                var gpusZh = GpuPreferenceHelper.GetInstalledGpuNames();
+                LblGpuPrefTitle.Text = "指定 GPU 渲染（重啟後生效）";
+                LblGpuPrefSub.Text = gpusZh.Count > 0
+                    ? $"偵測到：{string.Join(" · ", gpusZh)}"
+                    : "預設自動；筆電用戶可指定內顯（省電）或獨顯（高效能）";
+                RbGpuAuto.Content = "自動";
+                RbGpuIgpu.Content = "內顯";
+                RbGpuDgpu.Content = "獨顯";
                 LblAdaptiveTitle.Text = "依目前顯示歌詞寬度實時調整";
                 LblAdaptiveSub.Text = "同時套用於靈動島與純歌詞整行自適應顯示";
                 LblMaxAdaptiveTitle.Text = "自適應寬度上限";
@@ -373,6 +480,13 @@ namespace SpotifyLyricsIsland
                 : $"{(int)Math.Round(SldTransparency.Value * 100)}% 透明";
             LblBlurVal.Text = $"{(int)Math.Round(SldBlur.Value)} px";
             LblGlassHighlightVal.Text = $"{(int)Math.Round(SldGlassHighlight.Value * 100)}%";
+            LblGlassThicknessVal.Text = $"{(int)Math.Round(SldGlassThickness.Value * 100)}%";
+            LblGlassDistortionVal.Text = $"{(int)Math.Round(SldGlassDistortion.Value * 100)}%";
+            LblGlassDispersionVal.Text = $"{(int)Math.Round(SldGlassDispersion.Value * 100)}%";
+            if (TxtRefreshRateHz != null && !TxtRefreshRateHz.IsFocused)
+            {
+                TxtRefreshRateHz.Text = ((int)Math.Round(SldRefreshRateHz.Value)).ToString();
+            }
             LblWidthVal.Text = $"{(int)Math.Round(SldWidth.Value)} px";
             LblMultiMaxWidthVal.Text = $"{(int)Math.Round(SldMultiMaxWidth.Value)} px";
             int off = (int)Math.Round(SldOffset.Value);
@@ -396,6 +510,10 @@ namespace SpotifyLyricsIsland
             _settings.EnableWordSync = ChkEnableWordSync.IsChecked == true;
             _settings.QishuiAutoStart = ChkQishuiAutoStart.IsChecked == true;
             _settings.EnableStartupSelfCheck = ChkStartupSelfCheck.IsChecked == true;
+            _settings.HighPerfRealtimeMorphRefraction = ChkHighPerfMorphRefraction.IsChecked == true;
+            _settings.FollowDisplayRefreshRate = ChkFollowRefreshRate.IsChecked == true;
+            if (ManualRefreshRatePanel != null)
+                ManualRefreshRatePanel.Visibility = _settings.FollowDisplayRefreshRate ? Visibility.Collapsed : Visibility.Visible;
             _settings.MxmAutoMint = ChkMxmAutoMint.IsChecked == true;
             _settings.Save();
             UpdateMxmTokenStatus();
@@ -414,6 +532,55 @@ namespace SpotifyLyricsIsland
 
             _settings.Save();
             _onSettingsApplied?.Invoke();
+        }
+
+        private void TxtRefreshRateHz_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.Enter)
+            {
+                CommitRefreshRateInput();
+                System.Windows.Input.Keyboard.ClearFocus();
+            }
+        }
+
+        private void TxtRefreshRateHz_Commit(object sender, RoutedEventArgs e)
+        {
+            CommitRefreshRateInput();
+        }
+
+        private void CommitRefreshRateInput()
+        {
+            if (_isInitializing) return;
+            string raw = (TxtRefreshRateHz.Text ?? "").Trim();
+            int detected = Math.Clamp(Win32AcrylicHelper.GetCurrentDisplayRefreshRateHz(), 30, 240);
+
+            if (!int.TryParse(raw, out int parsed))
+            {
+                parsed = (int)Math.Round(SldRefreshRateHz.Value);
+                if (parsed < 30 || parsed > 240) parsed = detected;
+            }
+            parsed = Math.Clamp(parsed, 30, 240);
+
+            _isInitializing = true;
+            TxtRefreshRateHz.Text = parsed.ToString();
+            SldRefreshRateHz.Value = parsed;
+            _isInitializing = false;
+
+            _settings.TargetRefreshRateHz = parsed;
+            _settings.Save();
+            _onSettingsApplied?.Invoke();
+        }
+
+        private void GpuPreference_Changed(object sender, RoutedEventArgs e)
+        {
+            if (_isInitializing) return;
+            _settings.GpuPreference = RbGpuIgpu.IsChecked == true
+                ? GpuRenderPreference.PowerSaving
+                : RbGpuDgpu.IsChecked == true
+                    ? GpuRenderPreference.HighPerformance
+                    : GpuRenderPreference.Auto;
+            GpuPreferenceHelper.Apply(_settings.GpuPreference);
+            _settings.Save();
         }
 
         private void MaterialStyle_Changed(object sender, RoutedEventArgs e)
@@ -1087,6 +1254,14 @@ namespace SpotifyLyricsIsland
             _settings.AcrylicTransparency = Math.Round(SldTransparency.Value, 2);
             _settings.EdgeBlurRadius = Math.Round(SldBlur.Value, 0);
             _settings.LiquidGlassHighlight = Math.Round(SldGlassHighlight.Value, 2);
+            _settings.LiquidGlassThickness = Math.Round(SldGlassThickness.Value, 2);
+            _settings.LiquidGlassDistortion = Math.Round(SldGlassDistortion.Value, 2);
+            _settings.LiquidGlassDispersion = Math.Round(SldGlassDispersion.Value, 2);
+            _settings.HighPerfRealtimeMorphRefraction = ChkHighPerfMorphRefraction.IsChecked == true;
+            _settings.FollowDisplayRefreshRate = ChkFollowRefreshRate.IsChecked == true;
+            _settings.TargetRefreshRateHz = Math.Clamp((int)Math.Round(SldRefreshRateHz.Value), 30, 240);
+            if (ManualRefreshRatePanel != null)
+                ManualRefreshRatePanel.Visibility = _settings.FollowDisplayRefreshRate ? Visibility.Collapsed : Visibility.Visible;
             _settings.IslandWidth = Math.Round(SldWidth.Value, 0);
             _settings.MaxAdaptiveWidth = Math.Round(SldMultiMaxWidth.Value, 0);
             _settings.LyricOffsetMs = (int)Math.Round(SldOffset.Value);
@@ -1111,6 +1286,14 @@ namespace SpotifyLyricsIsland
             _settings.AcrylicTransparency = def.AcrylicTransparency;
             _settings.EdgeBlurRadius = def.EdgeBlurRadius;
             _settings.LiquidGlassHighlight = def.LiquidGlassHighlight;
+            _settings.LiquidGlassThickness = def.LiquidGlassThickness;
+            _settings.LiquidGlassDistortion = def.LiquidGlassDistortion;
+            _settings.LiquidGlassDispersion = def.LiquidGlassDispersion;
+            _settings.HighPerfRealtimeMorphRefraction = def.HighPerfRealtimeMorphRefraction;
+            _settings.FollowDisplayRefreshRate = def.FollowDisplayRefreshRate;
+            _settings.TargetRefreshRateHz = def.TargetRefreshRateHz;
+            _settings.GpuPreference = def.GpuPreference;
+            GpuPreferenceHelper.Apply(_settings.GpuPreference);
             _settings.PrimaryFontSize = def.PrimaryFontSize;
             _settings.SecondaryFontSize = def.SecondaryFontSize;
             _settings.IslandWidth = def.IslandWidth;

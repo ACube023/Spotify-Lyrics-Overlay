@@ -34,21 +34,73 @@
             </Border.BorderBrush>
 
             <Grid>
-                <!-- Liquid Glass 液態玻璃曲面高光折射層 -->
+                <!-- Liquid Glass 即時背景水滴折射扭曲層 (UniformToFill 避免形變期間比例拉扯變形) -->
+                <Image x:Name="LiquidGlassRefractionImage"
+                       Margin="-18,-10"
+                       Stretch="UniformToFill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="Linear"
+                       IsHitTestVisible="False"
+                       Visibility="Collapsed"/>
+
+                <!-- Liquid Glass 液態玻璃多層光學折射高光層 (無軟體 BlurEffect，GPU 加速) -->
                 <Border x:Name="LiquidGlassSpecularLayer"
                         Margin="-18,-10"
                         CornerRadius="41"
                         IsHitTestVisible="False"
-                        Visibility="Collapsed">
-                    <Border.Background>
-                        <LinearGradientBrush StartPoint="0.1,0.0" EndPoint="0.9,1.0">
-                            <GradientStop Color="#44FFFFFF" Offset="0.0"/>
-                            <GradientStop Color="#14FFFFFF" Offset="0.24"/>
-                            <GradientStop Color="#00FFFFFF" Offset="0.52"/>
-                            <GradientStop Color="#18D8E8FF" Offset="0.86"/>
-                            <GradientStop Color="#36FFFFFF" Offset="1.0"/>
-                        </LinearGradientBrush>
-                    </Border.Background>
+                        Visibility="Collapsed"
+                        ClipToBounds="True">
+                    <Grid>
+                        <!-- 1. 頂部曲面穹頂高光 (Meniscus Dome Sheen) -->
+                        <Border CornerRadius="41" Margin="1,1,1,0" IsHitTestVisible="False">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.5,0.0" GradientOrigin="0.5,-0.15" RadiusX="0.68" RadiusY="0.58">
+                                    <GradientStop Color="#4CFFFFFF" Offset="0.0"/>
+                                    <GradientStop Color="#22FFFFFF" Offset="0.42"/>
+                                    <GradientStop Color="#06FFFFFF" Offset="0.72"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <!-- 2. 對角玻璃厚度反光 + 微弱色散折射 (Chromatic Caustic Edge) -->
+                        <Border CornerRadius="41" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0.05,0.0" EndPoint="0.95,1.0">
+                                    <GradientStop Color="#30FFF0F8" Offset="0.0"/>
+                                    <GradientStop Color="#0EFFFFFF" Offset="0.22"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="0.50"/>
+                                    <GradientStop Color="#14A8D8FF" Offset="0.80"/>
+                                    <GradientStop Color="#32DCEBFF" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <!-- 3. 底部內側焦散回光 (Bottom Caustic Bounce) -->
+                        <Border CornerRadius="41" Margin="1,0,1,1" IsHitTestVisible="False">
+                            <Border.Background>
+                                <RadialGradientBrush Center="0.5,1.08" GradientOrigin="0.5,1.15" RadiusX="0.56" RadiusY="0.34">
+                                    <GradientStop Color="#30CFE6FF" Offset="0.0"/>
+                                    <GradientStop Color="#12E6F2FF" Offset="0.55"/>
+                                    <GradientStop Color="#00FFFFFF" Offset="1.0"/>
+                                </RadialGradientBrush>
+                            </Border.Background>
+                        </Border>
+
+                        <!-- 4. 內凹厚玻璃折射暗邊 (Inner Thickness Bevel) -->
+                        <Border CornerRadius="40" Margin="0.5" BorderThickness="1.8" IsHitTestVisible="False">
+                            <Border.BorderBrush>
+                                <LinearGradientBrush StartPoint="0.5,0" EndPoint="0.5,1">
+                                    <GradientStop Color="#58FFFFFF" Offset="0.0"/>
+                                    <GradientStop Color="#14FFFFFF" Offset="0.24"/>
+                                    <GradientStop Color="#18000000" Offset="0.56"/>
+                                    <GradientStop Color="#2C000000" Offset="0.80"/>
+                                    <GradientStop Color="#36DCEEFF" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Border.BorderBrush>
+                        </Border>
+                    </Grid>
                 </Border>
 
                 <!-- 無軟體 BlurEffect 的硬體加速內柔光邊框 -->

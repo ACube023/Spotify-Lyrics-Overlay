@@ -27,6 +27,13 @@ namespace SpotifyLyricsIsland
         Acrylic = 1      // 壓克力
     }
 
+    public enum GpuRenderPreference
+    {
+        Auto = 0,            // 自動（由 Windows 決定）
+        PowerSaving = 1,     // 省電 / 內顯 (iGPU)
+        HighPerformance = 2  // 高效能 / 獨顯 (dGPU)
+    }
+
     public enum LyricScriptMode
     {
         Original = 0,    // 關閉 (原文)
@@ -59,6 +66,20 @@ namespace SpotifyLyricsIsland
         public double AcrylicTransparency { get; set; } = 0.4;
         public double EdgeBlurRadius { get; set; } = 14.0;
         public double LiquidGlassHighlight { get; set; } = 0.65;
+        public double LiquidGlassThickness { get; set; } = 0.55;
+        public double LiquidGlassDistortion { get; set; } = 0.60;
+        public double LiquidGlassDispersion { get; set; } = 0.45;
+        public bool HighPerfRealtimeMorphRefraction { get; set; } = false;
+        public bool FollowDisplayRefreshRate { get; set; } = true;
+        public int TargetRefreshRateHz { get; set; } = 60;
+        public GpuRenderPreference GpuPreference { get; set; } = GpuRenderPreference.Auto;
+
+        public int GetEffectiveRefreshRateHz()
+        {
+            if (FollowDisplayRefreshRate)
+                return Math.Clamp(Win32AcrylicHelper.GetCurrentDisplayRefreshRateHz(), 30, 240);
+            return Math.Clamp(TargetRefreshRateHz <= 0 ? 60 : TargetRefreshRateHz, 30, 240);
+        }
         public double PrimaryFontSize { get; set; } = 21.5;
         public double SecondaryFontSize { get; set; } = 15.0;
         public int LyricOffsetMs { get; set; } = 0;
@@ -67,7 +88,7 @@ namespace SpotifyLyricsIsland
         public bool EnableMarqueeScroll { get; set; } = true;
         public LyricScriptMode ScriptMode { get; set; } = LyricScriptMode.Original;
         public LyricAnimationStyle AnimationStyle { get; set; } = LyricAnimationStyle.KaraokeGradient;
-        public double WindowCenterX { get; set; } = 960;
+        public double WindowCenterX { get; set; } = -1; // -1 = 首次啟動自動依螢幕解析度置於頂部中央
         public double WindowTop { get; set; } = 14.0;
         public string Language { get; set; } = "en";
         public LyricsProviderPreference ProviderPreference { get; set; } = LyricsProviderPreference.LrclibFirst;
@@ -140,6 +161,7 @@ namespace SpotifyLyricsIsland
                         loaded.Language = loaded.Language is "en" or "zh" ? loaded.Language : "en";
                         if (!Enum.IsDefined(loaded.ProviderPreference)) loaded.ProviderPreference = LyricsProviderPreference.LrclibFirst;
                         if (!Enum.IsDefined(loaded.ScriptMode)) loaded.ScriptMode = LyricScriptMode.Original;
+                        if (!Enum.IsDefined(loaded.GpuPreference)) loaded.GpuPreference = GpuRenderPreference.Auto;
                         loaded.MxmUserToken = (loaded.MxmUserToken ?? "").Trim();
                         loaded.WordSyncOffsetMs = Math.Clamp(loaded.WordSyncOffsetMs, 0, 400);
                         loaded.NeteaseCookie = (loaded.NeteaseCookie ?? "").Trim();
@@ -178,6 +200,10 @@ namespace SpotifyLyricsIsland
                             : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                         loaded.PlainLyricScrollSeconds = Math.Clamp(loaded.PlainLyricScrollSeconds, 0.0, 600.0);
                         loaded.LiquidGlassHighlight = Math.Clamp(loaded.LiquidGlassHighlight, 0.0, 1.0);
+                        loaded.LiquidGlassThickness = Math.Clamp(loaded.LiquidGlassThickness, 0.0, 1.0);
+                        loaded.LiquidGlassDistortion = Math.Clamp(loaded.LiquidGlassDistortion, 0.0, 1.0);
+                        loaded.LiquidGlassDispersion = Math.Clamp(loaded.LiquidGlassDispersion, 0.0, 1.0);
+                        loaded.TargetRefreshRateHz = Math.Clamp(loaded.TargetRefreshRateHz <= 0 ? 60 : loaded.TargetRefreshRateHz, 30, 240);
                         return loaded;
                     }
                 }
