@@ -1,8 +1,28 @@
+# Build & IDE outputs
 **/bin/
 **/obj/
+Release/
 *.obj
 *.pdb
 *.user
 *.suo
 .vs/
 .vscode/
+
+# Runtime caches, logs & personal config / tokens
+cache/
+logs/
+config.json
+*.cookie
+*.token
+.env
+.env.*
+
+# Local Node.js qishui-api installation (auto-installed or via tools\setup-qishui-api.bat)
+tools/qishui-api/
+node_modules/
+
+# Temp files
+*.tmp
+*.log
+_render_tmp/

@@ -11,10 +11,19 @@ using System.Threading.Tasks;
 
 namespace SpotifyLyricsIsland
 {
+    public class LyricWord
+    {
+        public long StartMs { get; set; }
+        public long EndMs { get; set; }
+        public string Text { get; set; } = string.Empty;
+    }
+
     public class LyricLine
     {
         public long TimeMs { get; set; }
         public string Text { get; set; } = string.Empty;
+        public List<LyricWord> Words { get; set; } = new();
+        public bool IsWordSynced => Words.Count > 0;
     }
 
     public class LyricsResult
@@ -22,6 +31,7 @@ namespace SpotifyLyricsIsland
         public bool IsSynced { get; set; }
         public List<LyricLine> Lines { get; set; } = new();
         public string Source { get; set; } = string.Empty;
+        public bool HasWordTiming => Lines.Exists(l => l.IsWordSynced);
     }
 
     public class LrclibService
@@ -467,8 +477,23 @@ namespace SpotifyLyricsIsland
         }
 
         private static readonly Regex LrcRegex = new(@"\[\s*(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\s*\]", RegexOptions.Compiled);
+        private static readonly Regex LrcWordTag = new(@"<(\d{1,3}):(\d{2})[.:](\d{1,3})>", RegexOptions.Compiled);
 
-        private List<LyricLine> ParseLrc(string lrcContent)
+        private static long ParseTagMs(Match m)
+        {
+            int min = int.Parse(m.Groups[1].Value);
+            int sec = int.Parse(m.Groups[2].Value);
+            int ms = 0;
+            if (m.Groups[3].Success)
+            {
+                string frac = m.Groups[3].Value.PadRight(3, '0');
+                if (frac.Length > 3) frac = frac.Substring(0, 3);
+                ms = int.Parse(frac);
+            }
+            return (min * 60L + sec) * 1000L + ms;
+        }
+
+        public static List<LyricLine> ParseLrc(string lrcContent)
         {
             var list = new List<LyricLine>();
             var rawLines = lrcContent.Split('\n');
@@ -478,22 +503,61 @@ namespace SpotifyLyricsIsland
                 var matches = LrcRegex.Matches(raw);
                 if (matches.Count == 0) continue;
 
-                string text = LrcRegex.Replace(raw, "").Trim();
-                if (string.IsNullOrEmpty(text)) text = "♪";
+                string body = LrcRegex.Replace(raw, "").Trim();
+                var wordMatches = LrcWordTag.Matches(body);
 
-                foreach (Match m in matches)
+                if (wordMatches.Count > 0)
                 {
-                    int min = int.Parse(m.Groups[1].Value);
-                    int sec = int.Parse(m.Groups[2].Value);
-                    int ms = 0;
-                    if (m.Groups[3].Success)
+                    var words = new List<LyricWord>();
+                    var sb = new System.Text.StringBuilder();
+
+                    for (int i = 0; i < wordMatches.Count; i++)
                     {
-                        string frac = m.Groups[3].Value.PadRight(3, '0');
-                        if (frac.Length > 3) frac = frac.Substring(0, 3);
-                        ms = int.Parse(frac);
+                        var wm = wordMatches[i];
+                        long wStart = ParseTagMs(wm);
+                        int txtStart = wm.Index + wm.Length;
+                        int txtEnd = (i + 1 < wordMatches.Count) ? wordMatches[i + 1].Index : body.Length;
+                        string wText = body.Substring(txtStart, txtEnd - txtStart);
+                        long wEnd = (i + 1 < wordMatches.Count)
+                            ? ParseTagMs(wordMatches[i + 1])
+                            : wStart + Math.Max(200L, wText.Length * 120L);
+
+                        if (wText.Length > 0)
+                        {
+                            words.Add(new LyricWord
+                            {
+                                StartMs = wStart,
+                                EndMs = Math.Max(wStart + 20L, wEnd),
+                                Text = wText
+                            });
+                            sb.Append(wText);
+                        }
                     }
-                    long totalMs = (min * 60L + sec) * 1000L + ms;
-                    list.Add(new LyricLine { TimeMs = totalMs, Text = text });
+
+                    string cleanText = sb.ToString().Trim();
+                    if (string.IsNullOrEmpty(cleanText)) cleanText = "♪";
+
+                    foreach (Match m in matches)
+                    {
+                        long totalMs = ParseTagMs(m);
+                        list.Add(new LyricLine
+                        {
+                            TimeMs = totalMs,
+                            Text = cleanText,
+                            Words = words.Count > 0 ? new List<LyricWord>(words) : new List<LyricWord>()
+                        });
+                    }
+                }
+                else
+                {
+                    string text = body;
+                    if (string.IsNullOrEmpty(text)) text = "♪";
+
+                    foreach (Match m in matches)
+                    {
+                        long totalMs = ParseTagMs(m);
+                        list.Add(new LyricLine { TimeMs = totalMs, Text = text });
+                    }
                 }
             }
 

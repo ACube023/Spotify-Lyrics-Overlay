@@ -37,8 +37,10 @@ namespace SpotifyLyricsIsland
         private long _durationMs = 0;
         private long _lastSyncTick = Environment.TickCount64;
 
+        private LyricsResult _rawLyrics = new();
         private LyricsResult _currentLyrics = new();
         private int _activeLineIndex = -1;
+        private LyricScriptMode _lastAppliedScriptMode = LyricScriptMode.Original;
 
         private double _primaryTextMeasuredWidth = 0;
         private double _secondaryTextMeasuredWidth = 0;
@@ -47,6 +49,15 @@ namespace SpotifyLyricsIsland
         private long _lineChangedTick = Environment.TickCount64;
         private long _lastLyricFrameTick = Environment.TickCount64;
         private double _lastAppliedWhiteStop = -1;
+        private double _displayedGradientProgress = 0.0;
+        private int _lastGradientLineIndex = -1;
+        private bool _isProbing = false;
+        private const int HOTKEY_OFFSET_LEFT_ID = 9002;
+        private const int HOTKEY_OFFSET_RIGHT_ID = 9003;
+        private const uint VK_LEFT = 0x25;
+        private const uint VK_RIGHT = 0x27;
+        private double[]? _wordXCache;
+        private readonly Dictionary<int, double[]> _multiWordCache = new();
 
         // 多行圓角長方形模式狀態
         private readonly List<TextBlock> _multiLineBlocks = new();
@@ -159,6 +170,10 @@ namespace SpotifyLyricsIsland
             var helper = new WindowInteropHelper(this);
             Win32AcrylicHelper.RegisterHotKey(helper.Handle, Win32AcrylicHelper.HOTKEY_ID,
                 Win32AcrylicHelper.MOD_CONTROL | Win32AcrylicHelper.MOD_ALT, Win32AcrylicHelper.VK_L);
+            Win32AcrylicHelper.RegisterHotKey(helper.Handle, HOTKEY_OFFSET_LEFT_ID,
+                Win32AcrylicHelper.MOD_CONTROL | Win32AcrylicHelper.MOD_ALT, VK_LEFT);
+            Win32AcrylicHelper.RegisterHotKey(helper.Handle, HOTKEY_OFFSET_RIGHT_ID,
+                Win32AcrylicHelper.MOD_CONTROL | Win32AcrylicHelper.MOD_ALT, VK_RIGHT);
 
             HwndSource.FromHwnd(helper.Handle)?.AddHook(WndProc);
 
@@ -171,7 +186,104 @@ namespace SpotifyLyricsIsland
             _lyricsRenderTimer.Start();
             _islandPhysicsTimer.Start();
 
+            StartBackgroundProbe();
             StartCppBackend();
+        }
+
+        private void StartBackgroundProbe()
+        {
+            if (_isProbing) return;
+            _isProbing = true;
+            var progress = new Progress<string>(msg =>
+            {
+                if (string.IsNullOrEmpty(_currentTrackKey) && !string.IsNullOrWhiteSpace(msg))
+                {
+                    TransitionToLyricLine(msg, IsEn ? "Auto-detecting best lyric source" : "自動探測最佳歌詞來源與憑證");
+                    RebuildMultiLineVisuals();
+                    RecalculateTargetDimensions(immediate: false);
+                }
+            });
+
+            _ = System.Threading.Tasks.Task.Run(async () =>
+            {
+                try
+                {
+                    await _lyrics.InitializeAsync(progress);
+
+                    bool shouldCheckDeps = !_settings.FirstRunCheckDone || _settings.EnableStartupSelfCheck;
+                    if (shouldCheckDeps)
+                    {
+                        var statuses = await DependencyService.CheckAllAsync(_settings, _lyrics.QishuiInstaller);
+                        if (!_settings.FirstRunCheckDone)
+                        {
+                            _settings.FirstRunCheckDone = true;
+                            _settings.Save();
+                        }
+
+                        if (DependencyService.HasMissingOrFailed(statuses))
+                        {
+                            await Dispatcher.InvokeAsync(() =>
+                            {
+                                var dlg = new DependencyDialog(_settings, _lyrics.QishuiInstaller, statuses, () =>
+                                {
+                                    if (!string.IsNullOrEmpty(_currentTrackKey))
+                                        _currentTrackKey = "";
+                                });
+                                dlg.Show();
+                                dlg.Activate();
+                            });
+                        }
+                    }
+                }
+                finally
+                {
+                    await Dispatcher.InvokeAsync(() =>
+                    {
+                        _isProbing = false;
+                        if (string.IsNullOrEmpty(_currentTrackKey))
+                        {
+                            if (!_lyrics.HasAnyHealthySource)
+                            {
+                                TransitionToLyricLine(
+                                    IsEn ? "Lyric sources unavailable" : "暫時無法連線歌詞來源",
+                                    IsEn ? "Click to retry probing" : "點擊此處重新探測");
+                            }
+                            else
+                            {
+                                TransitionToLyricLine(
+                                    IsEn ? "Waiting for Spotify" : "Spotify 目前未播放",
+                                    IsEn ? "Play a song to sync lyrics" : "播放歌曲後靈動島將自動同步歌詞");
+                            }
+                            RebuildMultiLineVisuals();
+                            RecalculateTargetDimensions(immediate: false);
+                        }
+                    });
+                }
+            });
+        }
+
+        private void NudgeCurrentSourceOffset(int deltaMs)
+        {
+            string src = _currentLyrics.Source;
+            if (string.IsNullOrWhiteSpace(src))
+            {
+                _settings.LyricOffsetMs = Math.Clamp(_settings.LyricOffsetMs + deltaMs, -1500, 1500);
+                _settings.Save();
+                _settingsWindow?.SyncExternalState();
+                return;
+            }
+
+            _settings.SourceOffsets ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int cur = _settings.SourceOffsets.TryGetValue(src, out var v) ? v : 0;
+            int next = Math.Clamp(cur + deltaMs, -1000, 1000);
+            _settings.SourceOffsets[src] = next;
+            _settings.Save();
+
+            int effective = _lyrics.GetOffsetForSource(src);
+            _trayIcon?.ShowBalloonTip(900,
+                IsEn ? $"{src} offset adjusted" : $"{src} 時間偏移已調整",
+                IsEn ? $"Learned offset: {next:+#;-#;0} ms (total {effective:+#;-#;0} ms)" : $"學習偏移：{next:+#;-#;0} ms（總計 {effective:+#;-#;0} ms）",
+                ToolTipIcon.Info);
         }
 
         // =========================================================================
@@ -327,8 +439,11 @@ namespace SpotifyLyricsIsland
                 currentPosMs += (nowTick - _lastSyncTick);
             }
 
-            long lookupMs = currentPosMs + _settings.LyricOffsetMs;
-            double lineProgress = 1.0;
+            bool useWordSync = false;
+            int sourceAutoOffset = _lyrics.GetOffsetForSource(_currentLyrics.Source);
+            long lookupMs = currentPosMs + _settings.LyricOffsetMs + sourceAutoOffset;
+            double targetProgress = 1.0;
+            double wordVelocityPerSec = 0.0;
 
             if (IsPlainScrollMode)
             {
@@ -338,7 +453,31 @@ namespace SpotifyLyricsIsland
 
             if (_currentLyrics.IsSynced && _currentLyrics.Lines.Count > 0)
             {
-                int foundIdx = FindActiveLyricIndex(lookupMs);
+                long wordLookupMs = currentPosMs + _settings.WordSyncOffsetMs + sourceAutoOffset;
+                long activeLookupMs = _settings.EnableWordSync && _currentLyrics.HasWordTiming
+                    ? wordLookupMs
+                    : lookupMs;
+
+                int foundIdx = FindActiveLyricIndex(activeLookupMs);
+                if (foundIdx >= 0 && foundIdx < _currentLyrics.Lines.Count)
+                {
+                    var probeLine = _currentLyrics.Lines[foundIdx];
+                    if (_settings.EnableWordSync && probeLine.IsWordSynced)
+                    {
+                        lookupMs = wordLookupMs;
+                        useWordSync = true;
+                    }
+                    else
+                    {
+                        lookupMs = currentPosMs + _settings.LyricOffsetMs + sourceAutoOffset;
+                        foundIdx = FindActiveLyricIndex(lookupMs);
+                    }
+                }
+                else
+                {
+                    lookupMs = currentPosMs + _settings.LyricOffsetMs + sourceAutoOffset;
+                }
+
                 if (foundIdx != _activeLineIndex)
                 {
                     _activeLineIndex = foundIdx;
@@ -364,17 +503,57 @@ namespace SpotifyLyricsIsland
 
                 if (_activeLineIndex >= 0 && _activeLineIndex < _currentLyrics.Lines.Count)
                 {
-                    long startMs = _currentLyrics.Lines[_activeLineIndex].TimeMs;
-                    long endMs = (_activeLineIndex + 1 < _currentLyrics.Lines.Count)
-                        ? _currentLyrics.Lines[_activeLineIndex + 1].TimeMs
-                        : (_durationMs > startMs ? _durationMs : startMs + 4000);
+                    var activeLine = _currentLyrics.Lines[_activeLineIndex];
+                    double[]? xCache = (_settings.DisplayMode == LyricDisplayMode.MultiLine)
+                        ? (_multiWordCache.TryGetValue(_activeLineIndex, out var mc) ? mc : null)
+                        : _wordXCache;
 
-                    long span = Math.Max(300, endMs - startMs);
-                    lineProgress = Math.Clamp((double)(lookupMs - startMs) / span, 0.0, 1.0);
+                    if (useWordSync && activeLine.IsWordSynced && xCache != null)
+                    {
+                        (targetProgress, wordVelocityPerSec) = ComputeWordProgressAndVelocity(activeLine, xCache, lookupMs);
+                    }
+                    else
+                    {
+                        useWordSync = false;
+                        long startMs = activeLine.TimeMs;
+                        long endMs = (_activeLineIndex + 1 < _currentLyrics.Lines.Count)
+                            ? _currentLyrics.Lines[_activeLineIndex + 1].TimeMs
+                            : (_durationMs > startMs ? _durationMs : startMs + 4000);
+
+                        long span = Math.Max(300, endMs - startMs);
+                        targetProgress = Math.Clamp((double)(lookupMs - startMs) / span, 0.0, 1.0);
+                        wordVelocityPerSec = 1000.0 / span;
+                    }
                 }
             }
 
-            UpdateLyricProgressVisual(lineProgress);
+            // 平滑漸層運算：每幀以「當前字的瞬時速度 (寬度比例 / 字長秒數)」連續推進，
+            // 並以比例修正緩慢對齊目標值，消除逐字跳動與卡頓感；換行或大幅拖曳進度條時直接貼合。
+            if (_activeLineIndex != _lastGradientLineIndex)
+            {
+                _lastGradientLineIndex = _activeLineIndex;
+                _displayedGradientProgress = targetProgress;
+            }
+            else if (!_isPlaying)
+            {
+                _displayedGradientProgress += (targetProgress - _displayedGradientProgress) * Math.Clamp(dtSeconds * 12.0, 0.0, 0.5);
+            }
+            else
+            {
+                double err = targetProgress - _displayedGradientProgress;
+                if (err < -0.08 || err > 0.25)
+                {
+                    _displayedGradientProgress = targetProgress;
+                }
+                else
+                {
+                    _displayedGradientProgress += wordVelocityPerSec * dtSeconds;
+                    _displayedGradientProgress += (targetProgress - _displayedGradientProgress) * Math.Clamp(dtSeconds * 10.0, 0.0, 0.45);
+                }
+            }
+            _displayedGradientProgress = Math.Clamp(_displayedGradientProgress, 0.0, 1.0);
+
+            UpdateLyricProgressVisual(_displayedGradientProgress, useWordSync);
 
             if (_settings.DisplayMode != LyricDisplayMode.MultiLine)
             {
@@ -544,13 +723,54 @@ namespace SpotifyLyricsIsland
             transform.X = leftPad - offset;
         }
 
-        private void UpdateLyricProgressVisual(double progress)
+        private static (double Progress, double VelocityPerSec) ComputeWordProgressAndVelocity(LyricLine line, double[] xCache, long t)
         {
-            double feather = 0.08;
+            if (line.Words.Count == 0 || xCache.Length < 2) return (0.0, 0.0);
+            double totalPx = Math.Max(1.0, xCache[^1]);
+            int wi = -1;
+            for (int i = 0; i < line.Words.Count; i++)
+            {
+                if (line.Words[i].StartMs > t) break;
+                wi = i;
+            }
+            if (wi < 0) return (0.0, 0.0);
+
+            var w = line.Words[wi];
+            double wDurMs = Math.Max(20.0, w.EndMs - w.StartMs);
+            double x0 = xCache[wi];
+            double wpx = Math.Max(0.0, xCache[wi + 1] - x0);
+            double f = Math.Clamp((t - w.StartMs) / wDurMs, 0.0, 1.0);
+            double prog = Math.Clamp((x0 + wpx * f) / totalPx, 0.0, 1.0);
+
+            // 若尚未唱完當前字，回傳該字瞬時推進速度（比例/秒）；若已在字間停頓，速度歸零保持穩定
+            double vel = (t < w.EndMs) ? ((wpx / totalPx) / (wDurMs / 1000.0)) : 0.0;
+            return (prog, vel);
+        }
+
+        private double[]? BuildWordXCache(LyricLine line, double fontSize, FontWeight weight)
+        {
+            if (!line.IsWordSynced) return null;
+            var cache = new double[line.Words.Count + 1];
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < line.Words.Count; i++)
+            {
+                cache[i] = MeasureTextWidth(sb.ToString(), fontSize, weight);
+                sb.Append(line.Words[i].Text);
+            }
+            double total = MeasureTextWidth(line.Text, fontSize, weight);
+            if (total <= 0.5) return null;
+            cache[^1] = total;
+            return cache;
+        }
+
+        private void UpdateLyricProgressVisual(double progress, bool isWordSynced = false)
+        {
+            double feather = isWordSynced ? 0.025 : 0.08;
+            double threshold = isWordSynced ? 0.0001 : 0.0008;
             double whiteStop = Math.Clamp(progress, 0.0, 1.0);
             double grayStop = Math.Clamp(progress + feather, 0.0, 1.0);
 
-            if (Math.Abs(whiteStop - _lastAppliedWhiteStop) < 0.002 && _settings.AnimationStyle == LyricAnimationStyle.KaraokeGradient)
+            if (Math.Abs(whiteStop - _lastAppliedWhiteStop) < threshold && _settings.AnimationStyle == LyricAnimationStyle.KaraokeGradient)
                 return;
 
             _lastAppliedWhiteStop = whiteStop;
@@ -617,6 +837,9 @@ namespace SpotifyLyricsIsland
             Canvas.SetTop(SecondaryLyricText, Math.Max(0, (SecondaryMarqueeHost.Height - _settings.SecondaryFontSize * 1.45) / 2.0));
 
             PrimaryLyricBrush.EndPoint = new System.Windows.Point(Math.Max(1.0, _primaryTextMeasuredWidth), 0);
+            _wordXCache = (_activeLineIndex >= 0 && _activeLineIndex < _currentLyrics.Lines.Count && _currentLyrics.Lines[_activeLineIndex].IsWordSynced)
+                ? BuildWordXCache(_currentLyrics.Lines[_activeLineIndex], _settings.PrimaryFontSize, FontWeights.Bold)
+                : null;
 
             _lineChangedTick = Environment.TickCount64;
             _primaryScrollOffset = 0;
@@ -669,10 +892,24 @@ namespace SpotifyLyricsIsland
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
             const int WM_HOTKEY = 0x0312;
-            if (msg == WM_HOTKEY && wParam.ToInt32() == Win32AcrylicHelper.HOTKEY_ID)
+            if (msg == WM_HOTKEY)
             {
-                ToggleClickThrough();
-                handled = true;
+                int id = wParam.ToInt32();
+                if (id == Win32AcrylicHelper.HOTKEY_ID)
+                {
+                    ToggleClickThrough();
+                    handled = true;
+                }
+                else if (id == HOTKEY_OFFSET_LEFT_ID)
+                {
+                    NudgeCurrentSourceOffset(-10);
+                    handled = true;
+                }
+                else if (id == HOTKEY_OFFSET_RIGHT_ID)
+                {
+                    NudgeCurrentSourceOffset(10);
+                    handled = true;
+                }
             }
             return IntPtr.Zero;
         }
@@ -730,6 +967,7 @@ namespace SpotifyLyricsIsland
                         if (_currentTrackKey != "")
                         {
                             _currentTrackKey = "";
+                            _rawLyrics = new LyricsResult();
                             _currentLyrics = new LyricsResult();
                             _activeLineIndex = -1;
                             TransitionToLyricLine("Spotify 目前未播放", "播放歌曲後靈動島將自動同步歌詞");
@@ -761,6 +999,7 @@ namespace SpotifyLyricsIsland
                         _trackTitle = title;
                         _trackArtist = artist;
                         _activeLineIndex = -1;
+                        _rawLyrics = new LyricsResult();
                         _currentLyrics = new LyricsResult();
 
                         TransitionToLyricLine(title, artist);
@@ -770,7 +1009,9 @@ namespace SpotifyLyricsIsland
                         var fetched = await _lyrics.GetLyricsAsync(title, artist, album, durMs, _settings.ProviderPreference);
                         if (_currentTrackKey == newKey)
                         {
-                            _currentLyrics = fetched;
+                            _rawLyrics = fetched;
+                            _lastAppliedScriptMode = _settings.ScriptMode;
+                            _currentLyrics = LyricsProviderBase.CloneWithScript(_rawLyrics, _settings.ScriptMode);
                             if (_currentLyrics.Lines.Count == 0)
                             {
                                 TransitionToLyricLine(title, $"{artist} · {(IsEn ? "(no lyrics)" : "(暫無歌詞)")}");
@@ -963,12 +1204,23 @@ namespace SpotifyLyricsIsland
         {
             MultiLineContainer.Children.Clear();
             _multiLineBlocks.Clear();
+            _multiWordCache.Clear();
             _multiActiveWhiteEnd = null;
             _multiActiveGrayStart = null;
             _multiActiveMarqueeHost = null;
             _multiActiveMarqueeTransform = null;
             _multiActiveMeasuredWidth = 0;
             _multiActiveScrollOffset = 0;
+
+            if (_activeLineIndex >= 0 && _activeLineIndex < _currentLyrics.Lines.Count)
+            {
+                var activeLine = _currentLyrics.Lines[_activeLineIndex];
+                if (activeLine.IsWordSynced)
+                {
+                    var cache = BuildWordXCache(activeLine, _settings.PrimaryFontSize, FontWeights.Bold);
+                    if (cache != null) _multiWordCache[_activeLineIndex] = cache;
+                }
+            }
 
             var rows = GetVisibleMultiLines();
             int centerRow = (rows.Count - 1) / 2;
@@ -1064,6 +1316,19 @@ namespace SpotifyLyricsIsland
 
         public void ApplySettingsToUi(bool animate = true)
         {
+            if (_rawLyrics.Lines.Count > 0 && _lastAppliedScriptMode != _settings.ScriptMode)
+            {
+                _lastAppliedScriptMode = _settings.ScriptMode;
+                _currentLyrics = LyricsProviderBase.CloneWithScript(_rawLyrics, _settings.ScriptMode);
+                if (_activeLineIndex >= 0 && _activeLineIndex < _currentLyrics.Lines.Count)
+                {
+                    PrimaryLyricText.Text = _currentLyrics.Lines[_activeLineIndex].Text;
+                    SecondaryLyricText.Text = (_activeLineIndex + 1 < _currentLyrics.Lines.Count)
+                        ? _currentLyrics.Lines[_activeLineIndex + 1].Text
+                        : $"{_trackTitle} · {_trackArtist}";
+                }
+            }
+
             PrimaryLyricText.FontSize = _settings.PrimaryFontSize;
             SecondaryLyricText.FontSize = _settings.SecondaryFontSize;
             PrimaryMarqueeHost.Height = Math.Ceiling(_settings.PrimaryFontSize * 1.65);
@@ -1200,6 +1465,14 @@ namespace SpotifyLyricsIsland
             }
 
             _lastAppliedWhiteStop = -1;
+            _wordXCache = null;
+            _multiWordCache.Clear();
+            if (_activeLineIndex >= 0 && _activeLineIndex < _currentLyrics.Lines.Count && _currentLyrics.Lines[_activeLineIndex].IsWordSynced)
+            {
+                var c = BuildWordXCache(_currentLyrics.Lines[_activeLineIndex], _settings.PrimaryFontSize, FontWeights.Bold);
+                _wordXCache = c;
+                if (c != null) _multiWordCache[_activeLineIndex] = c;
+            }
             _lastMaskPxW = -2;
             RecalculateTargetDimensions(immediate: !animate);
         }
@@ -1234,7 +1507,7 @@ namespace SpotifyLyricsIsland
                 return;
             }
 
-            _settingsWindow = new SettingsWindow(_settings, () => ApplySettingsToUi(animate: true));
+            _settingsWindow = new SettingsWindow(_settings, () => ApplySettingsToUi(animate: true), _lyrics.QishuiInstaller);
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
             _settingsWindow.Activate();
@@ -1242,6 +1515,10 @@ namespace SpotifyLyricsIsland
 
         private void Window_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            if (!_lyrics.HasAnyHealthySource && !_isProbing && string.IsNullOrEmpty(_currentTrackKey))
+            {
+                StartBackgroundProbe();
+            }
             if (!_settings.IsLocked && e.ButtonState == MouseButtonState.Pressed)
             {
                 _isDraggingWindow = true;
@@ -1393,9 +1670,12 @@ namespace SpotifyLyricsIsland
             _lyricsRenderTimer.Stop();
             _islandPhysicsTimer.Stop();
             _audioMonitor.Dispose();
+            _lyrics.Dispose();
 
             var helper = new WindowInteropHelper(this);
             Win32AcrylicHelper.UnregisterHotKey(helper.Handle, Win32AcrylicHelper.HOTKEY_ID);
+            Win32AcrylicHelper.UnregisterHotKey(helper.Handle, HOTKEY_OFFSET_LEFT_ID);
+            Win32AcrylicHelper.UnregisterHotKey(helper.Handle, HOTKEY_OFFSET_RIGHT_ID);
 
             if (_trayIcon != null)
             {

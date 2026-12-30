@@ -13,5 +13,17 @@ namespace SpotifyLyricsIsland
             r.Source = Name;
             return r;
         }
+        public async Task<bool> ProbeAsync()
+        {
+            try
+            {
+                var r = await _inner.GetLyricsAsync("晴天", "周杰倫", "", 269000);
+                return r.Lines.Count > 0;
+            }
+            catch
+            {
+                return false;
+            }
+        }
     }
 }

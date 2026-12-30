@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -25,12 +27,23 @@ namespace SpotifyLyricsIsland
         Acrylic = 1      // 壓克力
     }
 
+    public enum LyricScriptMode
+    {
+        Original = 0,    // 關閉 (原文)
+        Traditional = 1, // 繁體
+        Simplified = 2   // 简体
+    }
+
     public enum LyricsProviderPreference
     {
         LrclibFirst = 0,
         MusixmatchFirst = 1,
         LrclibOnly = 2,
-        MusixmatchOnly = 3
+        MusixmatchOnly = 3,
+        NeteaseFirst = 4,
+        KugouFirst = 5,
+        QqFirst = 6,
+        QishuiFirst = 7
     }
 
     public class AppSettings
@@ -48,10 +61,11 @@ namespace SpotifyLyricsIsland
         public double LiquidGlassHighlight { get; set; } = 0.65;
         public double PrimaryFontSize { get; set; } = 21.5;
         public double SecondaryFontSize { get; set; } = 15.0;
-        public int LyricOffsetMs { get; set; } = 120;
+        public int LyricOffsetMs { get; set; } = 0;
         public double PlainLyricScrollSeconds { get; set; } = 0.0; // 0 = 自動依歌曲長度與句數平均
         public bool EnableLineSlideAnim { get; set; } = true;
         public bool EnableMarqueeScroll { get; set; } = true;
+        public LyricScriptMode ScriptMode { get; set; } = LyricScriptMode.Original;
         public LyricAnimationStyle AnimationStyle { get; set; } = LyricAnimationStyle.KaraokeGradient;
         public double WindowCenterX { get; set; } = 960;
         public double WindowTop { get; set; } = 14.0;
@@ -59,6 +73,30 @@ namespace SpotifyLyricsIsland
         public LyricsProviderPreference ProviderPreference { get; set; } = LyricsProviderPreference.LrclibFirst;
         public bool MxmAutoMint { get; set; } = true;
         public string MxmUserToken { get; set; } = "";
+        public bool EnableWordSync { get; set; } = true;
+        public int WordSyncOffsetMs { get; set; } = 45;
+        public string NeteaseCookie { get; set; } = "";
+        public string QqCookie { get; set; } = "";
+        public string QishuiServiceUrl { get; set; } = "http://127.0.0.1:3300";
+        public string QishuiServicePath { get; set; } = "";
+        public bool QishuiAutoStart { get; set; } = true;
+        public bool AutoInstallQishui { get; set; } = true;
+        public string? PinnedSource { get; set; }
+        public List<string> SourceOrder { get; set; } = DefaultSourceOrder();
+        public List<string> DisabledSources { get; set; } = new();
+        public bool FirstRunCheckDone { get; set; } = false;
+        public bool EnableStartupSelfCheck { get; set; } = false;
+        public Dictionary<string, int> SourceOffsets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public static List<string> DefaultSourceOrder() => new()
+        {
+            "QQ Music",
+            "NetEase",
+            "Kugou",
+            "Qishui",
+            "LRCLIB",
+            "Musixmatch"
+        };
 
         // 相容舊版 config.json 欄位
         public double MultiLineMaxWidth
@@ -101,7 +139,43 @@ namespace SpotifyLyricsIsland
                     {
                         loaded.Language = loaded.Language is "en" or "zh" ? loaded.Language : "en";
                         if (!Enum.IsDefined(loaded.ProviderPreference)) loaded.ProviderPreference = LyricsProviderPreference.LrclibFirst;
+                        if (!Enum.IsDefined(loaded.ScriptMode)) loaded.ScriptMode = LyricScriptMode.Original;
                         loaded.MxmUserToken = (loaded.MxmUserToken ?? "").Trim();
+                        loaded.WordSyncOffsetMs = Math.Clamp(loaded.WordSyncOffsetMs, 0, 400);
+                        loaded.NeteaseCookie = (loaded.NeteaseCookie ?? "").Trim();
+                        loaded.QqCookie = (loaded.QqCookie ?? "").Trim();
+                        loaded.QishuiServiceUrl = string.IsNullOrWhiteSpace(loaded.QishuiServiceUrl)
+                            ? "http://127.0.0.1:3300"
+                            : loaded.QishuiServiceUrl.Trim();
+                        loaded.QishuiServicePath = (loaded.QishuiServicePath ?? "").Trim();
+                        loaded.PinnedSource = string.IsNullOrWhiteSpace(loaded.PinnedSource) ? null : loaded.PinnedSource.Trim();
+                        var canonical = DefaultSourceOrder();
+                        var mergedOrder = new List<string>();
+                        if (loaded.SourceOrder != null)
+                        {
+                            foreach (var s in loaded.SourceOrder)
+                            {
+                                var match = canonical.Find(c => string.Equals(c, s?.Trim(), StringComparison.OrdinalIgnoreCase));
+                                if (match != null && !mergedOrder.Contains(match))
+                                    mergedOrder.Add(match);
+                            }
+                        }
+                        foreach (var c in canonical)
+                        {
+                            if (!mergedOrder.Contains(c))
+                                mergedOrder.Add(c);
+                        }
+                        loaded.SourceOrder = mergedOrder;
+                        loaded.DisabledSources = loaded.DisabledSources != null
+                            ? loaded.DisabledSources
+                                .Where(s => !string.IsNullOrWhiteSpace(s))
+                                .Select(s => s.Trim())
+                                .Distinct(StringComparer.OrdinalIgnoreCase)
+                                .ToList()
+                            : new List<string>();
+                        loaded.SourceOffsets = loaded.SourceOffsets != null
+                            ? new Dictionary<string, int>(loaded.SourceOffsets, StringComparer.OrdinalIgnoreCase)
+                            : new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
                         loaded.PlainLyricScrollSeconds = Math.Clamp(loaded.PlainLyricScrollSeconds, 0.0, 600.0);
                         loaded.LiquidGlassHighlight = Math.Clamp(loaded.LiquidGlassHighlight, 0.0, 1.0);
                         return loaded;

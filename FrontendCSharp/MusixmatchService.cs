@@ -118,6 +118,19 @@ namespace SpotifyLyricsIsland
             return !string.IsNullOrEmpty(tok);
         }
 
+        public async Task<bool> ProbeAsync()
+        {
+            try
+            {
+                string? token = await GetTokenAsync(false, CancellationToken.None);
+                return !string.IsNullOrEmpty(token);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
         public void ClearCachedToken() => _store.Clear();
 
         public string? PeekCachedToken()
@@ -209,7 +222,7 @@ namespace SpotifyLyricsIsland
                     ["namespace"] = "lyrics_richsynched",
                     ["optional_calls"] = "track.richsync",
                     ["richsync_compact_type"] = "words",
-                    ["subtitle_format"] = "mxm",
+                    ["subtitle_format"] = "mxmrichsync",
                     ["app_id"] = Id.AppId,
                     ["usertoken"] = token,
                     ["q_track"] = title,
@@ -273,6 +286,10 @@ namespace SpotifyLyricsIsland
 
                 if (macroMatched)
                 {
+                    // 優先嘗試 RichSync 逐字歌詞
+                    if (TryExtractRichSync(calls, out var richParsed) && richParsed.Lines.Count > 0)
+                        return richParsed;
+
                     if (calls.TryGetProperty("track.subtitles.get", out var subCall) &&
                         subCall.TryGetProperty("message", out var subMsg) &&
                         subMsg.TryGetProperty("header", out var subHdr) &&
@@ -412,6 +429,123 @@ namespace SpotifyLyricsIsland
             }
             catch { }
             return new LyricsResult();
+        }
+
+        private static readonly Regex RichSyncWordTag = new(@"<(\d+)>", RegexOptions.Compiled);
+
+        private static bool TryExtractRichSync(JsonElement calls, out LyricsResult parsed)
+        {
+            parsed = new LyricsResult();
+            try
+            {
+                if (calls.TryGetProperty("track.richsync.get", out var rsCall) &&
+                    rsCall.TryGetProperty("message", out var rsMsg) &&
+                    rsMsg.TryGetProperty("header", out var rsHdr) &&
+                    rsHdr.TryGetProperty("status_code", out var rsCode) &&
+                    rsCode.GetInt32() == 200 &&
+                    rsMsg.TryGetProperty("body", out var rsBodyObj) &&
+                    rsBodyObj.TryGetProperty("richsync", out var rsObj) &&
+                    rsObj.TryGetProperty("richsync_body", out var rbEl) &&
+                    rbEl.ValueKind == JsonValueKind.String)
+                {
+                    parsed = ParseRichSync(rbEl.GetString() ?? "");
+                    return parsed.Lines.Count > 0;
+                }
+            }
+            catch { }
+            return false;
+        }
+
+        /// <summary>
+        /// 解析 Musixmatch RichSync JSON 陣列：[{ "ts": 12.34, "te": 15.20, "l": "Hello", "x": "<0>He<200>llo" }]
+        /// ts/te 為秒(浮點)，x 內 &lt;n&gt; 為相對 ts 的毫秒偏移。
+        /// </summary>
+        public static LyricsResult ParseRichSync(string richsyncBodyJson)
+        {
+            var result = new LyricsResult { IsSynced = true };
+            if (string.IsNullOrWhiteSpace(richsyncBodyJson)) return new LyricsResult();
+
+            try
+            {
+                using var doc = JsonDocument.Parse(richsyncBodyJson);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array)
+                    return new LyricsResult();
+
+                foreach (var item in doc.RootElement.EnumerateArray())
+                {
+                    if (!item.TryGetProperty("ts", out var tsEl) || tsEl.ValueKind != JsonValueKind.Number)
+                        continue;
+
+                    long lineStartMs = (long)Math.Round(tsEl.GetDouble() * 1000.0);
+                    long lineEndMs = item.TryGetProperty("te", out var teEl) && teEl.ValueKind == JsonValueKind.Number
+                        ? (long)Math.Round(teEl.GetDouble() * 1000.0)
+                        : lineStartMs + 3000L;
+                    string fallbackLine = item.TryGetProperty("l", out var lEl) && lEl.ValueKind == JsonValueKind.String
+                        ? lEl.GetString() ?? ""
+                        : "";
+                    string xRaw = item.TryGetProperty("x", out var xEl) && xEl.ValueKind == JsonValueKind.String
+                        ? xEl.GetString() ?? ""
+                        : "";
+
+                    var line = new LyricLine { TimeMs = lineStartMs };
+
+                    if (!string.IsNullOrEmpty(xRaw))
+                    {
+                        var matches = RichSyncWordTag.Matches(xRaw);
+                        if (matches.Count > 0)
+                        {
+                            string leadingPrefix = matches[0].Index > 0 ? xRaw[..matches[0].Index] : "";
+                            var sb = new System.Text.StringBuilder();
+
+                            for (int i = 0; i < matches.Count; i++)
+                            {
+                                var m = matches[i];
+                                if (!long.TryParse(m.Groups[1].Value, out long relMs)) continue;
+                                long wStart = lineStartMs + relMs;
+                                int txtStart = m.Index + m.Length;
+                                int txtEnd = (i + 1 < matches.Count) ? matches[i + 1].Index : xRaw.Length;
+                                string wText = xRaw.Substring(txtStart, txtEnd - txtStart);
+                                if (i == 0 && leadingPrefix.Length > 0)
+                                    wText = leadingPrefix + wText;
+
+                                long wEnd;
+                                if (i + 1 < matches.Count && long.TryParse(matches[i + 1].Groups[1].Value, out long nextRelMs))
+                                    wEnd = lineStartMs + nextRelMs;
+                                else
+                                    wEnd = Math.Max(wStart + 20L, lineEndMs);
+
+                                if (wText.Length > 0)
+                                {
+                                    line.Words.Add(new LyricWord
+                                    {
+                                        StartMs = wStart,
+                                        EndMs = Math.Max(wStart + 20L, wEnd),
+                                        Text = wText
+                                    });
+                                    sb.Append(wText);
+                                }
+                            }
+
+                            line.Text = sb.ToString();
+                        }
+                    }
+
+                    if (string.IsNullOrEmpty(line.Text))
+                        line.Text = fallbackLine;
+
+                    if (!string.IsNullOrWhiteSpace(line.Text))
+                        result.Lines.Add(line);
+                }
+
+                result.Lines = result.Lines.OrderBy(l => l.TimeMs).ToList();
+                if (result.Lines.Count == 0) result.IsSynced = false;
+            }
+            catch
+            {
+                return new LyricsResult();
+            }
+
+            return result;
         }
 
         private static LyricsResult ParsePlainLyrics(string body)

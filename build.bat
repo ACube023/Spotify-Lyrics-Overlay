@@ -18,7 +18,7 @@ if "%VS_PATH%"=="" goto NO_VS
 call "%VS_PATH%\VC\Auxiliary\Build\vcvars64.bat" >nul
 
 echo [2/3] Compiling C++ SMTC Backend (SmtcReader.exe)...
-cl.exe /nologo /std:c++17 /EHsc /O2 /utf-8 "%~dp0BackendCpp\SmtcReader.cpp" windowsapp.lib /Fe:"%OUT_DIR%\SmtcReader.exe" /Fo:"%OUT_DIR%\SmtcReader.obj"
+cl.exe /nologo /std:c++20 /EHsc /O2 /utf-8 "%~dp0BackendCpp\SmtcReader.cpp" windowsapp.lib /Fe:"%OUT_DIR%\SmtcReader.exe" /Fo:"%OUT_DIR%\SmtcReader.obj"
 if errorlevel 1 goto CPP_FAIL
 del "%OUT_DIR%\SmtcReader.obj" >nul 2>&1
 echo       OK - SmtcReader.exe built.

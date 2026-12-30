@@ -282,6 +282,25 @@
                                 <CheckBox x:Name="ChkMarquee" Style="{StaticResource MonoToggleSwitch}" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="Setting_Changed" Unchecked="Setting_Changed"/>
                             </Grid>
 
+                            <Grid Margin="0,0,0,10">
+                                <StackPanel Margin="0,0,50,0">
+                                    <TextBlock x:Name="LblScriptTitle" Text="簡繁體自動轉換"
+                                               Foreground="#F2F4F8" FontSize="13.5" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="LblScriptSub" Text="預設關閉；開啟後可選擇自動轉換為繁體或简体"
+                                               Foreground="#7A8290" FontSize="11.5" Margin="0,2,0,0"/>
+                                </StackPanel>
+                                <CheckBox x:Name="ChkScriptConvert" Style="{StaticResource MonoToggleSwitch}"
+                                          HorizontalAlignment="Right" VerticalAlignment="Center"
+                                          Checked="ScriptConvert_Changed" Unchecked="ScriptConvert_Changed"/>
+                            </Grid>
+
+                            <UniformGrid x:Name="ScriptModePanel" Columns="2" Margin="0,0,0,12" Visibility="Collapsed">
+                                <RadioButton x:Name="RbScriptTrad" Content="繁體" GroupName="ScriptMode"
+                                             Style="{StaticResource MonoSegmentPill}" Checked="ScriptMode_Changed" Margin="0,0,4,0"/>
+                                <RadioButton x:Name="RbScriptSimp" Content="简体" GroupName="ScriptMode"
+                                             Style="{StaticResource MonoSegmentPill}" Checked="ScriptMode_Changed" Margin="4,0,0,0"/>
+                            </UniformGrid>
+
                             <Grid Margin="0,0,0,4">
                                 <TextBlock x:Name="LblOffsetTitle" Text="歌詞時間軸偏移微調" Foreground="#F2F4F8" FontSize="13"/>
                                 <TextBlock x:Name="LblOffsetVal" Text="+120 ms" Foreground="#F2F4F8" FontSize="12.5" FontWeight="Bold" HorizontalAlignment="Right"/>
@@ -300,58 +319,169 @@
                     <Border Background="#1B1B20" CornerRadius="14" Padding="14" Margin="0,0,0,10"
                             BorderBrush="#14FFFFFF" BorderThickness="1">
                         <StackPanel>
-                            <TextBlock x:Name="SecSourceHeader" Text="歌詞來源"
+                            <TextBlock x:Name="SecSourceHeader" Text="歌詞來源（全自動）"
                                        Foreground="#8E96A4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
 
-                            <TextBlock x:Name="LblProviderTitle" Text="來源優先順序"
-                                       Foreground="#F2F4F8" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                            <TextBlock x:Name="LblProviderTitle" Text="來源順序（上下拖曳排序，點擊圖示禁用）"
+                                       Foreground="#F2F4F8" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="LblProviderSub" Text="放開時會依發光邊緣插入上方或下方；禁用後將自動跳過"
+                                       Foreground="#7A8290" FontSize="11.5" Margin="0,0,0,10"/>
 
-                            <UniformGrid Columns="2" Margin="0,0,0,8">
-                                <RadioButton x:Name="RbProvLrclibFirst" Content="LRCLIB → Musixmatch" GroupName="Provider"
-                                             Style="{StaticResource MonoSegmentPill}" Checked="Provider_Changed" Margin="0,0,4,0"/>
-                                <RadioButton x:Name="RbProvMxmFirst" Content="Musixmatch → LRCLIB" GroupName="Provider"
-                                             Style="{StaticResource MonoSegmentPill}" Checked="Provider_Changed" Margin="4,0,0,0"/>
-                            </UniformGrid>
-                            <UniformGrid Columns="2" Margin="0,0,0,14">
-                                <RadioButton x:Name="RbProvLrclibOnly" Content="僅 LRCLIB" GroupName="Provider"
-                                             Style="{StaticResource MonoSegmentPill}" Checked="Provider_Changed" Margin="0,0,4,0"/>
-                                <RadioButton x:Name="RbProvMxmOnly" Content="僅 Musixmatch" GroupName="Provider"
-                                             Style="{StaticResource MonoSegmentPill}" Checked="Provider_Changed" Margin="4,0,0,0"/>
-                            </UniformGrid>
+                            <StackPanel x:Name="SourceOrderPanel" Background="Transparent" Margin="0,0,0,12"/>
+
+                            <!-- 系統自檢與修復 -->
+                            <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                    CornerRadius="12" Padding="12,10" Margin="0,0,0,14">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <StackPanel Margin="0,0,50,0">
+                                            <TextBlock x:Name="LblSelfCheckTitle" Text="啟動時靜默自檢"
+                                                       Foreground="#F2F4F8" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="LblSelfCheckSub" Text="預設關閉；開啟後每次啟動靜默檢查缺少的檔案"
+                                                       Foreground="#7A8290" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkStartupSelfCheck" Style="{StaticResource MonoToggleSwitch}"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                                    </Grid>
+                                    <Button x:Name="BtnRepairDeps" Click="BtnRepairDeps_Click"
+                                            Background="#24242C" BorderBrush="#2AFFFFFF" BorderThickness="1"
+                                            Foreground="#F2F4F8" Padding="12,7" Cursor="Hand"
+                                            HorizontalAlignment="Stretch">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                        CornerRadius="9" Padding="{TemplateBinding Padding}">
+                                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                        <Path Data="M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z"
+                                                              Fill="#EAECEF" Width="12" Height="12" Stretch="Uniform" Margin="0,0,7,0"/>
+                                                        <ContentPresenter VerticalAlignment="Center"/>
+                                                    </StackPanel>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="#30303B"/>
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="#48FFFFFF"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <TextBlock x:Name="TxtRepairBtn" Text="環境檢查與一鍵修復" FontSize="12" FontWeight="SemiBold"/>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
 
                             <Grid Margin="0,0,0,12">
                                 <StackPanel>
-                                    <TextBlock x:Name="LblMxmAutoMintTitle" Text="無權杖時自動申請匿名權杖"
+                                    <TextBlock x:Name="LblWordSyncTitle" Text="啟用逐字歌詞"
                                                Foreground="#F2F4F8" FontSize="13.5" FontWeight="SemiBold"/>
-                                    <TextBlock x:Name="LblMxmAutoMintSub" Text="失敗時靜默跳過來源，不影響播放"
+                                    <TextBlock x:Name="LblWordSyncSub" Text="來源提供逐字時間軸時精準推進漸層"
                                                Foreground="#7A8290" FontSize="11.5" Margin="0,2,0,0"/>
                                 </StackPanel>
-                                <CheckBox x:Name="ChkMxmAutoMint" Style="{StaticResource MonoToggleSwitch}"
+                                <CheckBox x:Name="ChkEnableWordSync" Style="{StaticResource MonoToggleSwitch}"
                                           HorizontalAlignment="Right" VerticalAlignment="Center"
                                           Checked="Setting_Changed" Unchecked="Setting_Changed"/>
                             </Grid>
 
-                            <TextBlock x:Name="LblMxmTokenTitle" Text="Musixmatch 使用者權杖"
-                                       Foreground="#F2F4F8" FontSize="13" Margin="0,0,0,4"/>
+                            <Grid Margin="0,0,0,4">
+                                <TextBlock x:Name="LblWordOffsetTitle" Text="逐字時間偏移" Foreground="#F2F4F8" FontSize="13"/>
+                                <TextBlock x:Name="LblWordOffsetVal" Text="45 ms" Foreground="#F2F4F8" FontSize="12.5" FontWeight="Bold" HorizontalAlignment="Right"/>
+                            </Grid>
+                            <Slider x:Name="SldWordOffset" Style="{StaticResource ModernDarkSlider}" Minimum="0" Maximum="400" TickFrequency="5" ValueChanged="Slider_ValueChanged" Margin="0,0,0,10"/>
 
-                            <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
-                                    CornerRadius="8" Margin="0,0,0,6">
-                                <TextBox x:Name="TxtMxmToken" Style="{StaticResource MxmTokenBox}"
-                                         TextChanged="TxtMxmToken_TextChanged"
-                                         LostFocus="TxtMxmToken_LostFocus"/>
-                            </Border>
+                            <Expander x:Name="ExpAdvancedSources" Header="進階（選填）" IsExpanded="False"
+                                      Foreground="#8E96A4" FontSize="12" Margin="0,2,0,0">
+                                <StackPanel Margin="0,10,0,0">
+                                    <TextBlock x:Name="LblNeteaseCookieTitle" Text="網易雲 Cookie（選填，留空則自動申請匿名憑證）"
+                                               Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
+                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                            CornerRadius="8" Margin="0,0,0,10">
+                                        <TextBox x:Name="TxtNeteaseCookie" Style="{StaticResource MxmTokenBox}"
+                                                 LostFocus="ProviderText_LostFocus"/>
+                                    </Border>
 
-                            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                <Button x:Name="BtnMxmFetchAnon" Content="取得匿名權杖"
-                                        Style="{StaticResource OverlayIconButton}" Padding="12,6" FontSize="12"
-                                        Margin="0,0,8,0" Click="BtnMxmFetchAnon_Click"/>
-                                <Button x:Name="BtnMxmClearToken" Content="清除"
-                                        Style="{StaticResource OverlayIconButton}" Padding="12,6" FontSize="12"
-                                        Click="BtnMxmClearToken_Click"/>
-                            </StackPanel>
+                                    <TextBlock x:Name="LblQqCookieTitle" Text="QQ 音樂 Cookie（選填，403 時自動補撈）"
+                                               Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
+                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                            CornerRadius="8" Margin="0,0,0,10">
+                                        <TextBox x:Name="TxtQqCookie" Style="{StaticResource MxmTokenBox}"
+                                                 LostFocus="ProviderText_LostFocus"/>
+                                    </Border>
 
-                            <TextBlock x:Name="LblMxmTokenStatus" Text="" Foreground="#7A8290" FontSize="11.5"
-                                       TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="LblQishuiUrlTitle" Text="汽水本機服務位址"
+                                               Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
+                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                            CornerRadius="8" Margin="0,0,0,10">
+                                        <TextBox x:Name="TxtQishuiUrl" Style="{StaticResource MxmTokenBox}"
+                                                 LostFocus="ProviderText_LostFocus"/>
+                                    </Border>
+
+                                    <TextBlock x:Name="LblQishuiPathTitle" Text="汽水服務資料夾（含 app.js，留空自動搜尋安裝）"
+                                               Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                                CornerRadius="8" Margin="0,0,8,0">
+                                            <TextBox x:Name="TxtQishuiPath" Style="{StaticResource MxmTokenBox}"
+                                                     LostFocus="ProviderText_LostFocus"/>
+                                        </Border>
+                                        <Button x:Name="BtnBrowseQishui" Grid.Column="1" Content="瀏覽"
+                                                Style="{StaticResource OverlayIconButton}" Padding="12,6" FontSize="12"
+                                                Click="BtnBrowseQishui_Click"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock x:Name="LblQishuiAutoStartTitle" Text="自動啟動並修復汽水本機服務"
+                                                       Foreground="#F2F4F8" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="LblQishuiAutoStartSub" Text="找不到時自動下載安裝並自動挑選可用埠"
+                                                       Foreground="#7A8290" FontSize="11.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkQishuiAutoStart" Style="{StaticResource MonoToggleSwitch}"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,12">
+                                        <StackPanel>
+                                            <TextBlock x:Name="LblMxmAutoMintTitle" Text="無權杖時自動申請匿名權杖"
+                                                       Foreground="#F2F4F8" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock x:Name="LblMxmAutoMintSub" Text="失敗時靜默跳過來源，不影響播放"
+                                                       Foreground="#7A8290" FontSize="11.5" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                        <CheckBox x:Name="ChkMxmAutoMint" Style="{StaticResource MonoToggleSwitch}"
+                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                  Checked="Setting_Changed" Unchecked="Setting_Changed"/>
+                                    </Grid>
+
+                                    <TextBlock x:Name="LblMxmTokenTitle" Text="Musixmatch 使用者權杖"
+                                               Foreground="#F2F4F8" FontSize="12.5" Margin="0,0,0,4"/>
+
+                                    <Border Background="#141418" BorderBrush="#1CFFFFFF" BorderThickness="1"
+                                            CornerRadius="8" Margin="0,0,0,6">
+                                        <TextBox x:Name="TxtMxmToken" Style="{StaticResource MxmTokenBox}"
+                                                 TextChanged="TxtMxmToken_TextChanged"
+                                                 LostFocus="TxtMxmToken_LostFocus"/>
+                                    </Border>
+
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Button x:Name="BtnMxmFetchAnon" Content="取得匿名權杖"
+                                                Style="{StaticResource OverlayIconButton}" Padding="12,6" FontSize="12"
+                                                Margin="0,0,8,0" Click="BtnMxmFetchAnon_Click"/>
+                                        <Button x:Name="BtnMxmClearToken" Content="清除"
+                                                Style="{StaticResource OverlayIconButton}" Padding="12,6" FontSize="12"
+                                                Click="BtnMxmClearToken_Click"/>
+                                    </StackPanel>
+
+                                    <TextBlock x:Name="LblMxmTokenStatus" Text="" Foreground="#7A8290" FontSize="11.5"
+                                               TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Expander>
                         </StackPanel>
                     </Border>
 
