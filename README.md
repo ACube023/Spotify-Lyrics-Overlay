@@ -68,7 +68,7 @@ Build outputs are generated in `Release\`:
 
 ---
 
-# Spotify Lyrics Overlay（繁體中文）
+# Spotify Lyrics Overlay（中文）
 
 一款輕量的 Windows Spotify 桌面歌詞懸浮工具，採用 C++ SMTC 後端與 C# WPF 前端，支援 **即時液態玻璃水滴折射（Liquid Glass）**／**壓克力（Acrylic）** 材質與多來源自動同步、逐字歌詞顯示。
 
